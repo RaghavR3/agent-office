@@ -1,10 +1,21 @@
-import { ReactNode, useEffect, useRef } from "react";
+import { ReactNode, useEffect } from "react";
 import { portraitURL } from "../office/art";
 
 export function Portrait({ who, size = 28, tone }: { who: { name: string; role: string }; size?: number; tone?: string }) {
   return (
     <span className={`portrait${tone ? ` t-${tone}` : ""}`} style={{ width: size, height: size }}>
       <img src={portraitURL(who)} alt="" width={size} height={size} />
+    </span>
+  );
+}
+
+/** A dialog's head when there's no one to show: an icon on an empty tile. */
+export function IconHead({ children }: { children: ReactNode }) {
+  return (
+    <span className="portrait t-empty" style={{ width: 52, height: 52 }} aria-hidden="true">
+      <svg viewBox="0 0 16 16" width="22" height="22">
+        {children}
+      </svg>
     </span>
   );
 }
@@ -30,7 +41,6 @@ export function Dialog({
   children: ReactNode;
   footer?: ReactNode;
 }) {
-  const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -45,7 +55,7 @@ export function Dialog({
   }, [onClose]);
 
   return (
-    <section className={wide ? "dialog wide" : "dialog"} role="dialog" aria-label={label} ref={ref}>
+    <section className={wide ? "dialog wide" : "dialog"} role="dialog" aria-label={label}>
       <header className="dialog-head">
         {head}
         <div className="dialog-title">

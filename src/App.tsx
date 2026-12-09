@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Screen, Snapshot, api, hostName, isBusy } from "./api";
+import { useNow } from "./hooks";
 import { Office } from "./office/Office";
 import { setTheme, themeFor } from "./office/art";
 import type { World } from "./office/world";
@@ -27,15 +28,6 @@ type Open =
   | { kind: "settings" }
   | { kind: "name" }
   | null;
-
-function useNow(ms: number) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === "TEXTAREA" || t.tagName === "INPUT");
 

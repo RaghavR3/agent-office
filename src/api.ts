@@ -321,6 +321,12 @@ export function ago(ms: number, now: number): string {
   return `${Math.round(h / 24)}d ago`;
 }
 
+/** "Ann", "Ann and Bo", "Ann, Bo and Cy". */
+export const listNames = (names: string[]) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** The first two names, then how many more: "Ann and Bo", "Ann, Bo and 3 more". */
+export const fewNames = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
+
 export const hostName = (s: Setup) => (s.host === "cmux" ? "cmux" : s.host === "builtin" ? "the terminal" : "Orca");
 
 /** cmux needs the hook to see anyone, and socket access to start or message them. */

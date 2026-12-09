@@ -1,69 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Agent, Helper, Links as LinkSet, Room, WorkEvent, ago, api, needsYou, stateLine } from "../api";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Agent, Room, WorkEvent, ago, api, needsYou, stateLine } from "../api";
 import { BriefView, Reply } from "../BriefView";
+import { usePoll } from "../hooks";
 import { Markdown } from "../Markdown";
 import { Dialog, Portrait } from "./Dialog";
 import { ScreenView } from "./ScreenView";
-
-type Block =
-  | { kind: "prompt"; text: string; queued?: boolean }
-  | { kind: "said"; text: string }
-  | { kind: "steps"; steps: { name: string; detail: string }[] };
-
-function group(events: WorkEvent[]): Block[] {
-  const out: Block[] = [];
-  for (const e of events) {
-    if (e.kind === "tool") {
-      const last = out[out.length - 1];
-      if (last?.kind === "steps") last.steps.push({ name: e.name, detail: e.detail });
-      else out.push({ kind: "steps", steps: [{ name: e.name, detail: e.detail }] });
-    } else if (e.kind === "prompt") out.push({ kind: "prompt", text: e.text, queued: e.queued });
-    else out.push({ kind: e.kind, text: e.text });
-  }
-  return out;
-}
-
-function Steps({ steps }: { steps: { name: string; detail: string }[] }) {
-  const [open, setOpen] = useState(false);
-  const last = steps[steps.length - 1];
-  return (
-    <div className="steps">
-      <button className="steps-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <b>{steps.length === 1 ? "1 step" : `${steps.length} steps`}</b>
-        {!open && (
-          <span>
-            {last.name}
-            {last.detail ? `: ${last.detail}` : ""}
-          </span>
-        )}
-      </button>
-      {open && (
-        <ol>
-          {steps.map((s, i) => (
-            <li key={i}>
-              <b>{s.name}</b> {s.detail}
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  );
-}
+import { Work, plainKind } from "./Work";
 
 /** What the agent reported or made: its PRs, pages, docs and previews. Passing mentions are left out. */
 function Links({ agent }: { agent: Agent }) {
-  const [links, setLinks] = useState<LinkSet>({ top: [], more: [] });
+  const { data, error } = usePoll(() => api.links(agent.id), [agent.id, agent.updatedAt]);
   const [all, setAll] = useState(false);
-  useEffect(() => {
-    let live = true;
-    api
-      .links(agent.id)
-      .then((l) => live && setLinks(l))
-      .catch(() => live && setLinks({ top: [], more: [] }));
-    return () => {
-      live = false;
-    };
-  }, [agent.id, agent.updatedAt]);
+  const links = (!error && data) || { top: [], more: [] };
   const shown = all ? [...links.top, ...links.more] : links.top;
   if (!shown.length && !links.more.length) return null;
   return (
@@ -90,26 +38,15 @@ function Links({ agent }: { agent: Agent }) {
 
 /** The agent's transcript, fetched once for the card and kept fresh while they work. */
 function useWork(agent: Agent) {
-  const [events, setEvents] = useState<WorkEvent[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [nudge, setNudge] = useState(0);
-  useEffect(() => {
-    let live = true;
-    const load = () =>
-      api
-        .work(agent.id)
-        .then((ev) => live && (setEvents(ev), setError(null)))
-        .catch((e) => live && setError(String(e)));
-    load();
-    // A message you just sent lands in the transcript a moment later, so look again soon after.
-    const soon = nudge ? setTimeout(load, 700) : undefined;
-    const t = agent.state === "working" || agent.state === "starting" ? setInterval(load, 2500) : undefined;
-    return () => {
-      live = false;
-      if (t) clearInterval(t);
-      if (soon) clearTimeout(soon);
-    };
-  }, [agent.id, agent.updatedAt, agent.state, nudge]);
+  const busy = agent.state === "working" || agent.state === "starting";
+  // A message you just sent lands in the transcript a moment later, so look again soon after.
+  const { data: events, error } = usePoll(
+    () => api.work(agent.id),
+    [agent.id, agent.updatedAt, agent.state, nudge],
+    busy ? 2500 : undefined,
+    nudge ? 700 : undefined,
+  );
   return { events, error, reload: () => setNudge((n) => n + 1) };
 }
 
@@ -317,148 +254,6 @@ function Latest({ agent, events, busy, sent }: { agent: Agent; events: WorkEvent
           <span>{busy ? `${agent.name}, latest` : agent.name}</span>
           <Clamp text={said.text} lines={5} />
         </div>
-      )}
-    </div>
-  );
-}
-
-/** A thread, like a chat: opens at the latest message and follows it unless you've scrolled up. */
-function Thread({ events, asker, className }: { events: WorkEvent[]; asker: string; className: string }) {
-  const blocks = group(events);
-  const box = useRef<HTMLDivElement>(null);
-  const pinned = useRef(true);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [events]);
-  return (
-    <div
-      className={className}
-      ref={box}
-      onScroll={(e) => {
-        const el = e.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-      }}
-    >
-      {blocks.map((b, i) =>
-        b.kind === "prompt" ? (
-          <div key={i} className="you">
-            <span>{b.queued ? `${asker}, waiting its turn` : asker}</span>
-            <Markdown text={b.text} />
-          </div>
-        ) : b.kind === "said" ? (
-          <div key={i} className="said">
-            <Markdown text={b.text} />
-          </div>
-        ) : (
-          <Steps key={i} steps={b.steps} />
-        ),
-      )}
-    </div>
-  );
-}
-
-/** One helper's own thread, kept fresh while it runs. */
-function HelperThread({ agentId, helper }: { agentId: string; helper: Helper }) {
-  const [events, setEvents] = useState<WorkEvent[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    const load = () =>
-      api
-        .helperWork(agentId, helper.id)
-        .then((ev) => live && (setEvents(ev), setError(null)))
-        .catch((e) => live && setError(String(e)));
-    load();
-    const t = helper.running ? setInterval(load, 3000) : undefined;
-    return () => {
-      live = false;
-      if (t) clearInterval(t);
-    };
-  }, [agentId, helper.id, helper.running]);
-  if (error) return <p className="quiet thread-note">{error}</p>;
-  if (!events) return <p className="quiet thread-note">Reading its thread…</p>;
-  if (!events.length) return <p className="quiet thread-note">Nothing written yet.</p>;
-  return <Thread events={events} asker="Asked" className="work thread" />;
-}
-
-const plainKind = (k: string) => !k || k === "helper" || k === "general-purpose";
-
-/** Every helper the agent started, each opening onto its own thread. */
-function Helpers({ agent, open, onOpen, now }: { agent: Agent; open: string | null; onOpen: (id: string | null) => void; now: number }) {
-  const [list, setList] = useState<Helper[] | null>(null);
-  const [all, setAll] = useState(false);
-  useEffect(() => {
-    let live = true;
-    const load = () =>
-      api
-        .helpers(agent.id)
-        .then((l) => live && setList(l))
-        .catch(() => live && setList([]));
-    load();
-    const t = setInterval(load, 4000);
-    return () => {
-      live = false;
-      clearInterval(t);
-    };
-  }, [agent.id]);
-  if (!list?.length) return null;
-  const shown = all ? list : list.filter((h, i) => h.running || i < 4 || h.id === open);
-  return (
-    <section className="threads" aria-label={`${agent.name}'s helpers`}>
-      <h3>Helpers</h3>
-      <ul>
-        {shown.map((h) => (
-          <li key={h.id || h.task}>
-            <button className="thread-row" disabled={!h.id} aria-expanded={open === h.id} onClick={() => onOpen(open === h.id ? null : h.id)}>
-              <i className={h.running ? "pulse" : "tick"} aria-hidden="true" />
-              <span className="thread-task">{h.task}</span>
-              {!plainKind(h.kind) && <em>{h.kind}</em>}
-              <span className="thread-time">{h.running ? "running" : h.updatedAt ? ago(h.updatedAt, now) : "done"}</span>
-            </button>
-            {open === h.id && <HelperThread agentId={agent.id} helper={h} />}
-          </li>
-        ))}
-      </ul>
-      {shown.length < list.length && (
-        <button className="link-more" onClick={() => setAll(true)}>
-          {list.length - shown.length} earlier
-        </button>
-      )}
-    </section>
-  );
-}
-
-function Work({
-  agent,
-  events,
-  error,
-  openHelper,
-  onOpenHelper,
-  now,
-}: {
-  agent: Agent;
-  events: WorkEvent[] | null;
-  error: string | null;
-  openHelper: string | null;
-  onOpenHelper: (id: string | null) => void;
-  now: number;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.scrollIntoView({ block: "nearest" });
-  }, []);
-  return (
-    <div className="work-panel" ref={ref}>
-      <Helpers agent={agent} open={openHelper} onOpen={onOpenHelper} now={now} />
-      {error ? (
-        <p className="quiet">{error}</p>
-      ) : !events ? (
-        <p className="quiet">Reading the transcript…</p>
-      ) : events.length === 0 ? (
-        <p className="quiet">Nothing written yet.</p>
-      ) : (
-        <Thread events={events} asker="You" className="work" />
       )}
     </div>
   );

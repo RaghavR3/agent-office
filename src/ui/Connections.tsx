@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { McpServer, api } from "../api";
+import { useState } from "react";
+import { McpServer, api, fewNames } from "../api";
+import { useEscape } from "../hooks";
 
 /** Remote servers people commonly add. All are https and sign in with OAuth. */
 const PRESETS: { name: string; label: string; url: string }[] = [
@@ -24,15 +25,10 @@ const SCOPE: Record<string, string> = {
 
 const trouble = (s: McpServer) => s.status === "needs_sign_in" || s.status === "failed" || s.status === "error";
 
-function names(list: string[]) {
-  if (list.length <= 2) return list.join(" and ");
-  return `${list.slice(0, 2).join(", ")} and ${list.length - 2} more`;
-}
-
 function line(s: McpServer): string {
   switch (s.status) {
     case "needs_sign_in":
-      return `Needs signing in for ${names(s.waiting)}`;
+      return `Needs signing in for ${fewNames(s.waiting)}`;
     case "failed":
       return "Couldn't connect";
     case "error":
@@ -111,12 +107,7 @@ export function ConnectionsPanel({ servers, onClose }: { servers: McpServer[]; o
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   const run = async (id: string, f: () => Promise<void>, done: string) => {
     setBusy(id);

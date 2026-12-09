@@ -1,14 +1,6 @@
-import { useEffect, useState } from "react";
-import { ClaudeAccount, Limits, Usage, UsageWindow, ago, api, until } from "../api";
-
-function useNow(ms: number) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
-  }, [ms]);
-  return now;
-}
+import { useState } from "react";
+import { ClaudeAccount, Limits, Usage, UsageWindow, ago, api, fewNames, until } from "../api";
+import { useEscape, useNow } from "../hooks";
 
 const level = (used: number) => (used >= 90 ? "high" : used >= 75 ? "mid" : "low");
 
@@ -93,18 +85,8 @@ export function UsagePanel({
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<string | null>(null);
   const [switched, setSwitched] = useState(false);
-  const waitingOn =
-    midTask.length === 0
-      ? ""
-      : midTask.length <= 2
-        ? midTask.join(" and ")
-        : `${midTask.slice(0, 2).join(", ")} and ${midTask.length - 2} more`;
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const waitingOn = fewNames(midTask);
+  useEscape(onClose);
 
   const run = async (id: string, f: () => Promise<void>) => {
     setBusy(id);
