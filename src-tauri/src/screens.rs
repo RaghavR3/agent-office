@@ -133,7 +133,7 @@ pub fn earlier(data_dir: &Path, current: &[&str]) -> Vec<Screen> {
         .chain(folders(&root.join(EARLIER)).into_iter().map(|f| format!("{EARLIER}/{f}")))
         .flat_map(|owner| in_folder(&root, &owner))
         .collect();
-    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    out.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
     out
 }
 
@@ -166,7 +166,7 @@ fn in_folder(root: &Path, owner: &str) -> Vec<Screen> {
             Some(Screen { path: format!("{owner}/{folder}"), title, updated_at: newest(&dir, 2), agent: agent.clone(), room: who.room.clone() })
         })
         .collect();
-    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    out.sort_by_key(|s| std::cmp::Reverse(s.updated_at));
     out
 }
 
