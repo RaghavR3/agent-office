@@ -252,6 +252,8 @@ pub struct AgentView {
     pub work: u32,
     /// Claude is on a screen only you can answer in its terminal, like trusting a folder.
     pub blocked: bool,
+    /// Pages the agent built for its work, the most recently changed first.
+    pub screens: Vec<crate::screens::Screen>,
     #[serde(skip)]
     pub transcript: Option<PathBuf>,
 }
@@ -1092,6 +1094,10 @@ impl Office {
                 desk: self.p.desks.get(&handle).copied(),
                 work: self.live.work.get(&handle).copied().unwrap_or(0),
                 blocked: blocked.is_some(),
+                screens: match self.p.names.get(&handle) {
+                    Some(n) if !is_cos => crate::screens::list(&self.data_dir, n),
+                    _ => vec![],
+                },
                 prompt: self
                     .live
                     .prompts
@@ -1138,6 +1144,7 @@ impl Office {
                 ask: None,
                 desk: p.desk,
                 work: 0,
+                screens: vec![],
                 blocked: false,
                 area: p.area.clone(),
                 transcript: None,

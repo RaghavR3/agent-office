@@ -1,0 +1,35 @@
+/* Agent Office screen kit: the office's look for screens agents build. */
+
+@font-face {
+  font-family: "Archivo";
+  src: url("/_office/archivo.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+}
+
+:root {
+  --ink: #2a2433;
+  --ink-2: #5d5667;
+  --ink-3: #6f6878;
+  --paper: #fffbf3;
+  --paper-2: #f5eee2;
+  --line: rgba(42, 36, 51, 0.13);
+  --red: #c4463a;
+  --green: #2f7350;
+  --blue: #2b6d93;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 26px 30px 32px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Archivo", -apple-system, sans-serif;
+  font-size: 13.5px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}

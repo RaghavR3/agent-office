@@ -7,6 +7,7 @@ mod mcp;
 mod office;
 mod orca;
 mod pty;
+mod screens;
 mod skills;
 mod status;
 mod transcript;
@@ -215,24 +216,27 @@ async fn claude_up(sh: &Shared, handle: &str, session_id: &str, secs: u64) -> bo
 
 /// Claude's arguments for an agent. Every value is generated here; the task text is typed into
 /// Claude afterwards, never put on a command line.
-fn claude_args(role: &str, start: [String; 2], contract: &str, attachments: &str, name: &str) -> Vec<String> {
+fn claude_args(role: &str, start: [String; 2], contract: &str, attachments: &str, screens: &str, name: &str) -> Vec<String> {
     let mut args: Vec<String> = start.into();
     let rest: &[&str] = if role == "cos" {
         &["--model", "sonnet", "--permission-mode", "auto", "--tools", "", "--strict-mcp-config", "--append-system-prompt-file", contract, "-n", name]
     } else {
-        &["--permission-mode", "auto", "--append-system-prompt-file", contract, "--add-dir", attachments, "--disallowedTools", "AskUserQuestion", "-n", name]
+        &["--permission-mode", "auto", "--append-system-prompt-file", contract, "--add-dir", attachments, screens, "--disallowedTools", "AskUserQuestion", "-n", name]
     };
     args.extend(rest.iter().map(|a| a.to_string()));
     args
 }
 
 /// Starts Claude in one of the office's own terminals, with the office's hook and status line.
-fn start_builtin(o: &Office, handle: &str, cwd: &str, args: Vec<String>) -> anyhow::Result<()> {
+fn start_builtin(o: &Office, handle: &str, cwd: &str, args: Vec<String>, screens: Option<&std::path::Path>) -> anyhow::Result<()> {
     let claude = o.live.claude.clone().ok_or_else(|| anyhow::anyhow!("Claude Code isn't installed, or isn't where the office looks. Set its path in Settings"))?;
     let mut argv = vec![claude.display().to_string()];
     argv.extend(args);
     argv.extend(["--settings".to_string(), hooks::session_settings()]);
     let mut env = vec![("AGENT_OFFICE_TERMINAL".to_string(), handle.to_string())];
+    if let Some(dir) = screens {
+        env.push((screens::ENV.into(), dir.display().to_string()));
+    }
     if let Some(theirs) = hooks::your_status_line() {
         env.push(("AGENT_OFFICE_STATUSLINE".into(), theirs));
     }
@@ -245,6 +249,7 @@ fn resume_builtin(o: &mut Office) {
     o.live.builtin_resumed = true;
     let contract = |role: &str| o.contract_path(role).display().to_string();
     let attachments = o.attachments_dir().display().to_string();
+    let screens_root = screens::root(&o.data_dir).display().to_string();
     let todo: Vec<(String, Managed, String, String)> = o
         .p
         .managed
@@ -264,8 +269,9 @@ fn resume_builtin(o: &mut Office) {
     for (h, m, name, contract) in todo {
         let had_turns = transcript::path_for(&m.cwd, &m.session_id).exists();
         let flag = if had_turns { "--resume" } else { "--session-id" };
-        let args = claude_args(&m.role, [flag.into(), m.session_id.clone()], &contract, &attachments, &name);
-        match start_builtin(o, &h, &m.cwd, args) {
+        let args = claude_args(&m.role, [flag.into(), m.session_id.clone()], &contract, &attachments, &screens_root, &name);
+        let screens = (m.role != "cos").then(|| screens::agent_dir(&o.data_dir, o.p.names.get(&h).unwrap_or(&name)));
+        match start_builtin(o, &h, &m.cwd, args, screens.as_deref()) {
             // One that never got going (it was waiting on you to trust its folder, say) still has
             // its task to do.
             Ok(()) if !had_turns => {
@@ -307,7 +313,7 @@ async fn spawn(
         None => ["--session-id".to_string(), session_id.clone()],
     };
     let pending_id = format!("pending-{session_id}");
-    let (selector, cwd, name, args, host, password) = {
+    let (selector, cwd, name, args, host, password, screens) = {
         let mut o = sh.office.lock().await;
         let host = o.live.host;
         if host == Host::Cmux && !o.live.hooks_installed {
@@ -325,7 +331,8 @@ async fn spawn(
         let contract = o.contract_path(role).display().to_string();
         let attachments = o.attachments_dir().display().to_string();
         let shown = if role == "cos" { &name } else { resume.as_ref().map(|(_, n)| n).unwrap_or(&name) };
-        let args = claude_args(role, start, &contract, &attachments, shown);
+        let args = claude_args(role, start, &contract, &attachments, &screens::root(&o.data_dir).display().to_string(), shown);
+        let screens = (role != "cos").then(|| screens::agent_dir(&o.data_dir, &name));
         o.live.pending.push(Pending {
             id: pending_id.clone(),
             name: name.clone(),
@@ -338,21 +345,22 @@ async fn spawn(
         });
         let password = o.p.cmux_password.clone();
         match area {
-            Some(a) => (format!("id:{}", a.id), a.path, name, args, host, password),
-            None => (room.selector, room.path, name, args, host, password),
+            Some(a) => (format!("id:{}", a.id), a.path, name, args, host, password, screens),
+            None => (room.selector, room.path, name, args, host, password, screens),
         }
     };
     sh.nudge();
 
     // The leading space is for shells that ask something as they start: oh-my-zsh's "update?
     // [Y/n]" reads a single key, which would otherwise be the c of claude.
-    let command = format!(" claude {}", args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" "));
+    let env = screens.as_ref().map(|d| format!("{}={} ", screens::ENV, sh_quote(&d.display().to_string()))).unwrap_or_default();
+    let command = format!(" {env}claude {}", args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" "));
     let created = match host {
         Host::Orca => orca::create_terminal(&selector, &command, &name).await.map(|h| (h, None)),
         Host::Cmux => cmux::create(&cwd, &command, &name, &password).await.map(|(ws, surface)| (format!("cmux:{surface}"), Some(ws))),
         Host::Builtin => {
             let handle = format!("{}{}", pty::PREFIX, uuid::Uuid::new_v4());
-            start_builtin(&*sh.office.lock().await, &handle, &cwd, args).map(|_| (handle, None))
+            start_builtin(&*sh.office.lock().await, &handle, &cwd, args, screens.as_deref()).map(|_| (handle, None))
         }
     };
     {
@@ -1345,9 +1353,12 @@ async fn switch_account(sh: State<'_, Shared>, account_id: String) -> Res<()> {
                 uuid::Uuid::parse_str(&sid).ok()?;
                 let command = if o.p.managed.contains_key(&a.id) {
                     format!(
-                        "claude --resume {sid} --permission-mode auto --append-system-prompt-file {} --add-dir {} --disallowedTools AskUserQuestion",
+                        "{}={} claude --resume {sid} --permission-mode auto --append-system-prompt-file {} --add-dir {} {} --disallowedTools AskUserQuestion",
+                        screens::ENV,
+                        sh_quote(&screens::agent_dir(&o.data_dir, &a.name).display().to_string()),
                         sh_quote(&contract),
-                        sh_quote(&attachments)
+                        sh_quote(&attachments),
+                        sh_quote(&screens::root(&o.data_dir).display().to_string())
                     )
                 } else {
                     format!("claude --resume {sid}")
@@ -1964,12 +1975,18 @@ async fn poll(app: AppHandle, sh: Shared) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Screens agents build, sandboxed: see screens.rs.
+        .register_uri_scheme_protocol("screen", |ctx, req| match ctx.app_handle().path().app_data_dir() {
+            Ok(d) => screens::serve(&d, req.uri().path()),
+            Err(_) => screens::not_found(),
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let office = Office::load(app.path().app_data_dir()?);
             office.write_contracts()?;
+            let _ = screens::write_kit(&office.data_dir);
             let sh = Shared {
                 app: Some(app.handle().clone()),
                 office: Arc::new(Mutex::new(office)),
