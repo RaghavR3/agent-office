@@ -46,15 +46,25 @@ If you installed Rust through Homebrew, put `/opt/homebrew/opt/rustup/bin` on yo
 | Do this | To |
 | --- | --- |
 | WASD, arrow keys, or click the floor | Walk (hold Shift to hurry) |
-| Click a person, or E beside them | Open their brief, answer, or read their work |
+| Click a person, or E beside them | Open their screen or brief, answer, or read their work |
 | ⌘K, or E beside Raggy | Hand off a task |
 | E beside an empty desk | Hire a new agent for that room |
 | N | Go to the next person waiting on you |
+| V, or Screens in the top bar | See every agent's screen, the ones that need you first |
 | Scroll, or + and − | Zoom |
 | Esc | Close a dialog |
 
 `http://localhost:1420/preview.html` (while `npm run dev` runs) shows the whole app with made-up
 agents, for design work without Orca. Add `?builtin` to see the office's own terminals.
+
+### Screens
+
+When an agent's work is easier to see than to read (a decision with trade-offs, a long task's
+progress, a table of results, a draft, a before and after), it builds a screen: a small web page
+about that task, which it keeps up to date. Their card opens on it, with the brief a tab away, and
+buttons on it answer the agent. Screens stay after a `/clear`, and after the agent leaves, in the
+Screens view. Agents build them with the office's kit (`public/_office`: stylesheet, parts, a guide
+and examples), which the app copies to `screens/_office` in its data folder.
 
 ## Where agents run
 
@@ -99,6 +109,9 @@ commands.
 - `office.rs` builds rooms and agents, and runs Raggy's routing: each request goes to a no-tools
   Haiku session as a roster, and Raggy answers with a `route` block that the app acts on.
 - `transcript.rs` reads `~/.claude/projects/*.jsonl` (read-only, path-checked) for "Show work".
+- `screens.rs` gives each agent a folder for its screens (`AGENT_OFFICE_SCREENS`), lists them, and
+  serves them on a `screen://` scheme. When a new hire gets a name someone had before, the old
+  screens move to `screens/_earlier`.
 - `src/office/` is the canvas office: `layout.ts` (tile map), `art.ts` (all pixel art, drawn in
   code), `world.ts` (movement, pathfinding, drawing), `Office.tsx` (React wrapper).
 - `src/ui/` is everything floating over it: the HUD, the dialogs for agents, Raggy and new hires,
@@ -109,13 +122,18 @@ commands.
 - The webview can call only this app's own commands (`capabilities/default.json`); there is no shell
   plugin, and the CSP blocks remote content.
 - Commands sent to Orca or cmux are built from generated values only (session ids, names from a fixed list,
-  the contract file path). Your task text is typed into Claude after it starts, never through a shell.
+  the contract file and screens folder paths). Your task text is typed into Claude after it starts, never
+  through a shell.
 - With Built-in, the app starts `claude` itself, from an argument list, never through a shell. The
   terminal panel can type only into terminals the app started, and a terminal closes when its
   `claude` exits, so there's never a shell prompt to type into. Claude's latest status-line data (plan
   usage, plus the session's folder and cost) is saved to `~/.agent-office/usage.json`, readable only by
   you.
 - Links open in the browser only if they are `https://`.
+- Screens run in a sandboxed frame: their own scripts work, but they can't reach the office, your
+  files or the network (their CSP blocks it), and `screen://` serves only files inside the screens
+  folder. A button on a screen messages its agent only while your pointer is on the page, at most once
+  a second.
 
 ## License and support
 
