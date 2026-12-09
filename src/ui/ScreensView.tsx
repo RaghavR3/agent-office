@@ -152,7 +152,14 @@ export function EarlierScreenDialog({ screen, now, onClose }: { screen: Screen; 
           </span>
         )}
       </div>
-      <ScreenView screen={screen} onSend={() => setNote(`${screen.agent} isn't in the office any more, so that went nowhere.`)} />
+      <ScreenView
+        screen={screen}
+        onSend={() => {
+          const why = `${screen.agent} isn't in the office any more, so there's nobody to send that to.`;
+          setNote(why);
+          return Promise.reject(why);
+        }}
+      />
     </Dialog>
   );
 }

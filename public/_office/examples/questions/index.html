@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Three bugs shaped for the next sprint</title>
+<link rel="stylesheet" href="/_office/office.css">
+<script src="/_office/office.js"></script>
+</head>
+<body>
+  <h1>Three bugs shaped for the next sprint</h1>
+  <p class="sub">Each has a cause and a fix. Answer the questions you have a view on, then send them together.</p>
+
+  <div class="stack" style="max-width: 820px">
+    <div class="card stack">
+      <div class="row"><h2 style="margin: 0">Reminders stop after seven</h2><span class="spacer"></span><span class="tag yellow">Logic</span></div>
+      <p><b>Cause.</b> The limit of seven counts the whole chase, not each receipt. <b>Fix.</b> Count per receipt.</p>
+      <div class="question">
+        Keep listing a receipt that has had its seven, so the count stays true?
+        <div class="row"><button class="small main" data-send="Yes">Yes</button><button class="small" data-send="Leave them out">Leave them out</button></div>
+      </div>
+      <div class="question">
+        Log once a day when every receipt has had its seven?
+        <div class="row"><button class="small main" data-send="Yes">Yes</button><button class="small" data-send="Drop it">Drop it</button></div>
+      </div>
+    </div>
+    <div class="card stack">
+      <div class="row"><h2 style="margin: 0">Asking again after "Forgot"</h2><span class="spacer"></span><span class="tag yellow">Behaviour</span></div>
+      <p><b>Cause.</b> Only an answer stops the questions. <b>Fix.</b> Record that they can't remember, and stop.</p>
+      <div class="question" data-question="No placeholder description, so the expense stays incomplete?">
+        No placeholder like "Unknown purchase": it would mark the expense complete. Agree?
+        <div class="row"><button class="small main" data-send="Agree">Agree</button><button class="small" data-send="Let's discuss">Discuss</button></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

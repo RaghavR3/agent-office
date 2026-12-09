@@ -30,6 +30,8 @@ const KIT: &[(&str, &[u8])] = &[
     ("examples/dashboard/screen.json", include_bytes!("../../public/_office/examples/dashboard/screen.json")),
     ("examples/before-after/index.html", include_bytes!("../../public/_office/examples/before-after/index.html")),
     ("examples/before-after/screen.json", include_bytes!("../../public/_office/examples/before-after/screen.json")),
+    ("examples/questions/index.html", include_bytes!("../../public/_office/examples/questions/index.html")),
+    ("examples/questions/screen.json", include_bytes!("../../public/_office/examples/questions/screen.json")),
 ];
 
 /// A screen can run its own scripts and use the kit, but can't reach the network.

@@ -58,6 +58,12 @@ it. Use it for decisions:
 From a script, `office.send("…")` does the same. Ordinary `https://` links open in the user's
 browser. Still put the decision in your brief's `questions`, so it shows in the office too.
 
+**Several questions on one page:** put each in its own `.question` box (or any element with
+`data-question="the question"`), with its answer buttons inside. Clicks then pick an answer per
+question, and a bar at the bottom sends them all to you as one message, each answer under its
+question. With one question, a click sends straight away. The page marks what was picked and sent;
+you don't add anything for that. See `examples/questions/`.
+
 ## Ready-made parts (office.css)
 
 - Text: `h1`, `.sub` (the line under the title), `h2`, `h3`, `.muted`, `.small`, `code`,
@@ -92,3 +98,4 @@ Each is a whole screen to copy from, in `_office/examples/` next to this file:
 - `release-notes/`: a document filling in, with its plan and one question asked in place.
 - `dashboard/`: figures, a before and after bar chart, and a table of progress.
 - `before-after/`: a fix shown on a phone, before and after, with approve and merge.
+- `questions/`: several questions, answered together and sent once.

@@ -5,8 +5,9 @@ import { api, Screen, screenSrc } from "../api";
  * A page an agent built for its work. It runs sandboxed: its own scripts work, but it can't
  * reach the office, your files or the network. Its buttons message the agent through office.js,
  * and only count while your pointer is on the page, so a page can't send things on its own.
+ * Every send gets an answer back, so the page can show it went (or didn't).
  */
-export function ScreenView({ screen, onSend }: { screen: Screen; onSend: (text: string) => void }) {
+export function ScreenView({ screen, to, onSend }: { screen: Screen; to?: string; onSend: (text: string) => Promise<void> }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const over = useRef(false);
   const lastSend = useRef(0);
@@ -23,15 +24,21 @@ export function ScreenView({ screen, onSend }: { screen: Screen; onSend: (text: 
       } else if (d.type === "open" && typeof d.url === "string" && /^https?:\/\//i.test(d.url) && over.current) {
         api.openLink(d.url);
       } else if (d.type === "send" && typeof d.text === "string") {
-        const text = d.text.trim().slice(0, 4000);
-        if (!text || !over.current || Date.now() - lastSend.current < 1000) return;
+        const ack = (r: { ok: boolean; error?: string }) =>
+          frame.current?.contentWindow?.postMessage({ agentOffice: 1, type: "ack", id: d.id, to, ...r }, "*");
+        const text = d.text.trim().slice(0, 8000);
+        if (!text || !over.current) return ack({ ok: false, error: "Only a click on the page can send." });
+        if (Date.now() - lastSend.current < 1000) return ack({ ok: false, error: "One at a time: try again in a second." });
         lastSend.current = Date.now();
-        onSend(text);
+        onSend(text).then(
+          () => ack({ ok: true }),
+          (e) => ack({ ok: false, error: String(e) }),
+        );
       }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [screen.path, onSend]);
+  }, [screen.path, to, onSend]);
 
   return (
     <iframe
