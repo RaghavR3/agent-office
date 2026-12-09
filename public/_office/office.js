@@ -8,6 +8,14 @@
     send: (text) => post({ type: "send", text: String(text) }),
     open: (url) => post({ type: "open", url: String(url) }),
   };
+  // The office reloads a screen when it changes; this keeps your place on the page.
+  const at = /#office-y=(\d+)/.exec(location.hash);
+  if (at) addEventListener("load", () => scrollTo(0, Number(at[1])));
+  let t = 0;
+  addEventListener("scroll", () => {
+    clearTimeout(t);
+    t = setTimeout(() => post({ type: "scroll", y: scrollY }), 150);
+  }, { passive: true });
   document.addEventListener("click", (e) => {
     const el = e.target instanceof Element ? e.target.closest("[data-send], a[href]") : null;
     if (!el) return;

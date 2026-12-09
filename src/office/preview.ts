@@ -7,7 +7,11 @@ import { emit } from "@tauri-apps/api/event";
 import "@fontsource-variable/archivo/wdth.css";
 import "../styles.css";
 import App from "../App";
+import { setScreenBase } from "../api";
 import type { Agent, CosRequest, Room, Snapshot } from "../api";
+
+// Screens come from the kit's examples here, not the office's screen:// scheme.
+setScreenBase("/_office/");
 
 const rooms: Room[] = ["api", "web-app", "data-tools", "docs", "prototypes", "infra", "mobile", "billing"].map((name, i) => ({
   id: `room-${i}`,
@@ -40,6 +44,7 @@ const agent = (id: string, name: string, roomId: string, state: Agent["state"], 
   ask: null,
   desk: null,
   blocked: false,
+  screens: [],
   work: { Otto: 140, Wren: 40, Iris: 75, Mabel: 12, Bea: 30, Cleo: 95 }[name] ?? 0,
   ...extra,
 });
@@ -54,6 +59,7 @@ const agents: Agent[] = [
       questions: [{ q: "How often should the retry job run?", options: ["Hourly", "Daily", "Every 6 hours"] }],
       links: [{ label: "PR #212 in api", url: "https://github.com/acme/api/pull/212" }],
     },
+    screens: [{ path: "examples/decision", title: "How often should failed syncs retry?", updatedAt: Date.now() - 4 * 60_000 }],
   }),
   agent("a3", "Iris", "room-1", "done", "Opened PR #318, which fixes the signup button on small phones.", true),
   agent("a4", "Hugo", "room-1", "idle"),

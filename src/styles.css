@@ -551,6 +551,67 @@ kbd {
   margin-top: 0;
 }
 
+/* A screen needs room: nearly the whole window, the page filling the card. */
+.dialog.wide {
+  width: min(1180px, calc(100% - 28px));
+  height: calc(100% - 84px);
+  max-height: none;
+}
+
+.dialog.wide .dialog-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.view-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.view-bar .seg {
+  margin-bottom: 0;
+}
+
+.view-bar .quiet {
+  margin-left: auto;
+}
+
+.view-bar .screen-note {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--green);
+}
+
+.screen-title {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.screen-pick {
+  max-width: 420px;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.screen-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 360px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+
 .dialog-foot {
   display: flex;
   align-items: center;

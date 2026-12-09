@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Agent, Helper, Links as LinkSet, Room, WorkEvent, ago, api, needsYou, stateLine } from "../api";
 import { BriefView, Reply } from "../BriefView";
 import { Markdown } from "../Markdown";
 import { Dialog, Portrait } from "./Dialog";
+import { ScreenView } from "./ScreenView";
 
 type Block =
   | { kind: "prompt"; text: string; queued?: boolean }
@@ -485,6 +486,11 @@ export function AgentDialog({
   const [stopping, setStopping] = useState(false);
   const [sent, setSent] = useState<{ text: string; at: number } | null>(null);
   const [restore, setRestore] = useState<{ text: string; n: number } | null>(null);
+  // The agent's own page for its work, when it built one; the brief is a tab away.
+  const [view, setView] = useState<"screen" | "brief">(agent.screens.length ? "screen" : "brief");
+  const [picked, setPicked] = useState<string | null>(null);
+  const screen = agent.screens.find((s) => s.path === picked) ?? agent.screens[0];
+  const onScreen = view === "screen" && !!screen;
   const room = rooms.find((r) => r.id === agent.roomId)?.name ?? "";
   const busy = agent.state === "working" || agent.state === "starting";
   const { events, error, reload } = useWork(agent);
@@ -499,7 +505,31 @@ export function AgentDialog({
     setOpenHelper(null);
     setNotice(null);
     setSent(null);
+    setView(agent.screens.length ? "screen" : "brief");
+    setPicked(null);
   }, [agent.id]);
+
+  // On a screen, a notice sits in the bar above it for a moment instead of covering the page.
+  useEffect(() => {
+    if (!onScreen || !notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [onScreen, notice]);
+
+  const sendFromScreen = useCallback(
+    (text: string) => {
+      setNotice(null);
+      api
+        .messageAgent(agent.id, text)
+        .then(() => {
+          setSent({ text, at: Date.now() });
+          setNotice(`Sent to ${agent.name}: ${text}`);
+          reload();
+        })
+        .catch((e) => setNotice(String(e)));
+    },
+    [agent.id, agent.name, reload],
+  );
 
   // Takes back a message still waiting its turn (it comes back to the box to edit), or
   // interrupts what the agent is doing, as Escape does in the terminal.
@@ -522,6 +552,7 @@ export function AgentDialog({
   return (
     <Dialog
       label={agent.name}
+      wide={onScreen}
       onClose={onClose}
       head={<Portrait who={agent} size={52} tone={tone(agent)} />}
       title={agent.name}
@@ -537,7 +568,14 @@ export function AgentDialog({
       }
       footer={
         <>
-          <button className="btn ghost" aria-expanded={showWork} onClick={() => setShowWork(!showWork)}>
+          <button
+            className="btn ghost"
+            aria-expanded={showWork}
+            onClick={() => {
+              setShowWork(!showWork);
+              setView("brief");
+            }}
+          >
             {showWork ? "Hide work" : "Show work"}
           </button>
           <span className="spacer" />
@@ -593,8 +631,48 @@ export function AgentDialog({
         </>
       }
     >
-      <Latest agent={agent} events={events ?? []} busy={busy} sent={sent} />
-      {agent.helpers.length > 0 && (
+      {screen && (
+        <div className="view-bar">
+          <div className="seg" role="group" aria-label="View">
+            <button aria-pressed={onScreen} onClick={() => setView("screen")}>
+              Screen
+            </button>
+            <button aria-pressed={!onScreen} onClick={() => setView("brief")}>
+              Brief
+            </button>
+          </div>
+          {onScreen && (
+            <>
+              {agent.screens.length > 1 ? (
+                <select className="screen-pick" aria-label="Screen" value={screen.path} onChange={(e) => setPicked(e.target.value)}>
+                  {agent.screens.map((s) => (
+                    <option key={s.path} value={s.path}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <b className="screen-title">{screen.title}</b>
+              )}
+              {notice ? (
+                <span className="screen-note" role="status">
+                  {notice}
+                </span>
+              ) : (
+                <span className="quiet">
+                  Built by {agent.name} · updated {ago(screen.updatedAt, now)}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {onScreen ? (
+        <ScreenView screen={screen} onSend={sendFromScreen} />
+      ) : (
+        <Latest agent={agent} events={events ?? []} busy={busy} sent={sent} />
+      )}
+      {!onScreen && agent.helpers.length > 0 && (
         <section className="helpers-box" aria-label="Helpers">
           <h3>
             {agent.helpers.length === 1 ? "1 helper" : `${agent.helpers.length} helpers`} {busy ? "" : "still "}working for{" "}
@@ -621,15 +699,15 @@ export function AgentDialog({
           </ul>
         </section>
       )}
-      {agent.ask ? <AskForm agent={agent} host={host} /> : !busy && agent.brief && <BriefView agent={agent} />}
-      {!busy && !agent.brief && !(events ?? []).length && <p className="quiet">Nothing to report yet.</p>}
+      {agent.ask ? <AskForm agent={agent} host={host} /> : !onScreen && !busy && agent.brief && <BriefView agent={agent} />}
+      {!onScreen && !busy && !agent.brief && !(events ?? []).length && <p className="quiet">Nothing to report yet.</p>}
       {(agent.state === "waiting" || agent.blocked) && (
         <button className="btn primary" onClick={() => api.openTerminal(agent.id)}>
           Answer in {host}
         </button>
       )}
-      {notice && <p className="notice">{notice}</p>}
-      <Links agent={agent} />
+      {notice && !onScreen && <p className="notice">{notice}</p>}
+      {!onScreen && <Links agent={agent} />}
       {agent.state !== "waiting" && !agent.blocked && !agent.ask && (
         <Reply
           agent={agent}

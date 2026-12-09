@@ -63,7 +63,23 @@ export interface Agent {
   work: number;
   /** Claude is on a screen only you can answer in its terminal, like trusting a folder. */
   blocked: boolean;
+  /** Pages the agent built for its work, the most recently changed first. */
+  screens: Screen[];
 }
+
+/** A page an agent built for what it's working on, served sandboxed by the office. */
+export interface Screen {
+  /** `<agent>/<screen>`, under the screens folder. */
+  path: string;
+  title: string;
+  updatedAt: number;
+}
+
+let screenBase = "screen://localhost/";
+/** Where screens load from: the office's screen:// scheme, or a folder in the design preview. */
+export const setScreenBase = (base: string) => (screenBase = base);
+/** A screen's address. The time makes it reload when the agent changes it; `y` keeps your place. */
+export const screenSrc = (s: Screen, y = 0) => `${screenBase}${s.path}/index.html?v=${s.updatedAt}${y > 0 ? `#office-y=${Math.round(y)}` : ""}`;
 
 export interface CosRequest {
   id: string;

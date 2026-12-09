@@ -114,6 +114,8 @@ pub fn serve(data_dir: &Path, uri_path: &str) -> Response<Vec<u8>> {
             .header(header::CONTENT_TYPE, content_type(&file))
             .header("Content-Security-Policy", CSP)
             .header(header::CACHE_CONTROL, "no-store")
+            // A sandboxed page has no origin, and fonts won't load across origins without this.
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .body(body)
             .unwrap_or_else(|_| not_found()),
         Err(_) => not_found(),
