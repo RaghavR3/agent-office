@@ -24,6 +24,7 @@ When your work is easier to see than to read (a decision with trade-offs, progre
 - Before your first one, read `$AGENT_OFFICE_SCREENS/../_office/README.md`: where screens go, the office's stylesheet and parts, and examples to copy.
 - Make one folder per task in `$AGENT_OFFICE_SCREENS` and keep it up to date as the work moves. For long work, make it early with the plan, then fill it in.
 - Buttons with `data-send="…"` send you that text as the user's reply. Use them for decisions, and still list the decision in your brief.
+- Once the screen holds the answer, your reply is a line or two that points to it, then the brief. Don't repeat its tables or reasoning in the chat.
 "#;
 
 /// Bumped whenever the chief of staff's instructions change, so a running one gets replaced.
