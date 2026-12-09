@@ -61,10 +61,16 @@ const agents: Agent[] = [
     },
     screens: [{ path: "examples/decision", title: "How often should failed syncs retry?", updatedAt: Date.now() - 4 * 60_000 }],
   }),
-  agent("a3", "Iris", "room-1", "done", "Opened PR #318, which fixes the signup button on small phones.", true),
+  agent("a3", "Iris", "room-1", "done", "Opened PR #318, which fixes the signup button on small phones.", true, {
+    screens: [{ path: "examples/before-after", title: "Sign-up button on a 320px phone", updatedAt: Date.now() - 2 * 3_600_000 }],
+  }),
   agent("a4", "Hugo", "room-1", "idle"),
-  agent("a5", "Mabel", "room-2", "working"),
-  agent("a6", "Ada", "room-3", "waiting", "Waiting for your OK to use Bash"),
+  agent("a5", "Mabel", "room-2", "working", "", false, {
+    screens: [{ path: "examples/dashboard", title: "Split the sync queue by workspace", updatedAt: Date.now() - 20_000 }],
+  }),
+  agent("a6", "Ada", "room-3", "waiting", "Waiting for your OK to use Bash", false, {
+    screens: [{ path: "examples/release-notes", title: "Release notes, week of 23 Nov", updatedAt: Date.now() - 6 * 60_000 }],
+  }),
   agent("a7", "Bea", "room-4", "working"),
   agent("a8", "Cleo", "room-4", "needs_you", "2 questions for you", true, {
     helpers: [helper("h4", "Benchmark trade-business pricing", "general-purpose")],

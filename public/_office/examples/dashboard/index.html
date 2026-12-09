@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Split the sync queue by workspace</title>
+<link rel="stylesheet" href="/_office/office.css">
+<script src="/_office/office.js"></script>
+</head>
+<body>
+  <div class="row">
+    <h1>Split the sync queue by workspace</h1>
+    <span class="spacer"></span>
+    <span class="tag blue">Live · updated 10:42</span>
+  </div>
+  <p class="sub">Moving each workspace onto its own queue so one busy customer can't hold up the rest.</p>
+
+  <div class="stats" style="margin-bottom: 20px">
+    <div class="stat"><span>Longest wait (p95)</span><b>41 → 6 min</b></div>
+    <div class="stat"><span>Workspaces moved</span><b>3 of 5</b></div>
+    <div class="stat"><span>New errors since the change</span><b>0</b></div>
+  </div>
+
+  <div class="cols side">
+    <div class="card">
+      <h2>Queue wait by workspace (minutes, p95)</h2>
+      <div class="bars">
+        <div style="--v: 0.98"><span>acme-prod</span></div><div class="after" style="--v: 0.18"></div>
+        <div style="--v: 0.68"><span>northwind</span></div><div class="after" style="--v: 0.14"></div>
+        <div style="--v: 0.46"><span>globex</span></div><div class="after" style="--v: 0.11"></div>
+        <div style="--v: 0.34"><span>initech</span></div><div class="dashed" style="--v: 0.32"></div>
+        <div style="--v: 0.26"><span>umbrella</span></div><div class="dashed" style="--v: 0.24"></div>
+      </div>
+      <div class="legend"><span><i></i>Before</span><span><i class="after"></i>After</span><span><i style="background: none; border: 1.5px dashed var(--blue)"></i>Not moved yet</span></div>
+    </div>
+    <div class="card">
+      <h2>Moves</h2>
+      <table>
+        <tr><th>Workspace</th><th>Status</th><th class="num">Wait</th></tr>
+        <tr><td>acme-prod</td><td><span class="tag green">Moved</span></td><td class="num">41 → 7</td></tr>
+        <tr><td>northwind</td><td><span class="tag green">Moved</span></td><td class="num">28 → 6</td></tr>
+        <tr><td>globex</td><td><span class="tag green">Moved</span></td><td class="num">19 → 5</td></tr>
+        <tr><td>initech</td><td><span class="tag blue">Moving now</span></td><td class="num">14</td></tr>
+        <tr><td>umbrella</td><td><span class="tag">Next</span></td><td class="num">11</td></tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

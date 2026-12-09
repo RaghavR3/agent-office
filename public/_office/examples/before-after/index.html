@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sign-up button on a 320px phone</title>
+<link rel="stylesheet" href="/_office/office.css">
+<script src="/_office/office.js"></script>
+<style>
+  .field { height: 30px; margin-bottom: 10px; border: 1.5px solid var(--grey); border-radius: 6px; }
+  .cta { height: 36px; border-radius: 7px; background: var(--ink); color: var(--paper); font-weight: 700; line-height: 36px; padding: 0 12px; white-space: nowrap; }
+  .overflow { position: absolute; left: 12px; width: 200px; outline: 2px dashed var(--red); outline-offset: 2px; }
+</style>
+</head>
+<body>
+  <h1>Sign-up button on a 320px phone</h1>
+  <p class="sub">The button ran off the edge on small phones. PR #318 lets it wrap to the screen's width.</p>
+
+  <div class="row" style="align-items: flex-start; gap: 36px">
+    <div class="stack">
+      <span class="bad">Before</span>
+      <div class="phone">
+        <h3>Create your account</h3>
+        <div class="field"></div><div class="field"></div>
+        <div class="cta overflow">Create your account and start</div>
+      </div>
+    </div>
+    <div class="stack">
+      <span class="good">After</span>
+      <div class="phone">
+        <h3>Create your account</h3>
+        <div class="field"></div><div class="field"></div>
+        <div class="cta" style="text-align: center">Create account</div>
+      </div>
+    </div>
+    <div class="card stack" style="width: 280px">
+      <div class="row"><b>PR #318</b><span class="spacer"></span><span class="tag green">Checks 14/14</span></div>
+      <table>
+        <tr><td><code>src/Signup.tsx</code></td><td class="num"><span class="add">+24</span> <span class="del">−8</span></td></tr>
+        <tr><td><code>src/styles/form.css</code></td><td class="num"><span class="add">+14</span> <span class="del">−4</span></td></tr>
+      </table>
+      <button class="main" data-send="Looks good. Merge PR #318.">Approve and merge</button>
+      <a href="https://github.com/acme/web-app/pull/318">Open the PR</a>
+    </div>
+  </div>
+</body>
+</html>

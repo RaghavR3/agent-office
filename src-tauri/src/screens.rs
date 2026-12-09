@@ -11,12 +11,20 @@ use tauri::http::{header, Response, StatusCode};
 /// Tells an agent which folder its screens go in.
 pub const ENV: &str = "AGENT_OFFICE_SCREENS";
 
-/// The office's stylesheet, script and font for screens, served at `/_office/`.
+/// The office's stylesheet, script, font, guide and examples for screens, served at `/_office/`.
 const KIT: &[(&str, &[u8])] = &[
     ("office.css", include_bytes!("../../public/_office/office.css")),
     ("office.js", include_bytes!("../../public/_office/office.js")),
     ("archivo.woff2", include_bytes!("../../public/_office/archivo.woff2")),
     ("README.md", include_bytes!("../../public/_office/README.md")),
+    ("examples/decision/index.html", include_bytes!("../../public/_office/examples/decision/index.html")),
+    ("examples/decision/screen.json", include_bytes!("../../public/_office/examples/decision/screen.json")),
+    ("examples/release-notes/index.html", include_bytes!("../../public/_office/examples/release-notes/index.html")),
+    ("examples/release-notes/screen.json", include_bytes!("../../public/_office/examples/release-notes/screen.json")),
+    ("examples/dashboard/index.html", include_bytes!("../../public/_office/examples/dashboard/index.html")),
+    ("examples/dashboard/screen.json", include_bytes!("../../public/_office/examples/dashboard/screen.json")),
+    ("examples/before-after/index.html", include_bytes!("../../public/_office/examples/before-after/index.html")),
+    ("examples/before-after/screen.json", include_bytes!("../../public/_office/examples/before-after/screen.json")),
 ];
 
 /// A screen can run its own scripts and use the kit, but can't reach the network.
@@ -59,9 +67,10 @@ pub fn agent_dir(data_dir: &Path, name: &str) -> PathBuf {
 /// Puts the kit where agents can read it.
 pub fn write_kit(data_dir: &Path) -> std::io::Result<()> {
     let d = root(data_dir).join("_office");
-    std::fs::create_dir_all(&d)?;
     for (name, bytes) in KIT {
-        std::fs::write(d.join(name), bytes)?;
+        let file = d.join(name);
+        std::fs::create_dir_all(file.parent().unwrap_or(&d))?;
+        std::fs::write(file, bytes)?;
     }
     Ok(())
 }
@@ -232,6 +241,15 @@ mod tests {
             std::os::unix::fs::symlink(d.join("office.json"), root(&d).join("wren/retry/leak.txt")).unwrap();
             assert_eq!(serve(&d, "/wren/retry/leak.txt").status(), StatusCode::NOT_FOUND);
         }
+    }
+
+    #[test]
+    fn writes_the_kit_where_screens_can_load_it() {
+        let d = scratch();
+        write_kit(&d).unwrap();
+        assert_eq!(serve(&d, "/_office/office.js").headers()["content-type"], "text/javascript; charset=utf-8");
+        assert_eq!(serve(&d, "/_office/examples/decision").status(), StatusCode::OK);
+        assert_ne!(slug("_office"), "_office", "no agent's folder can be the kit's");
     }
 
     #[test]

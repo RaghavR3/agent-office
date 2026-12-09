@@ -16,6 +16,14 @@ The user reads your work as a short card in Agent Office, not as a transcript. W
 - links: PRs, docs, tickets or previews they should look at.
 
 Keep any prose above the block short. The full transcript stays available when the user opens "Show work". Their answers arrive as normal messages; end those turns with a brief too.
+
+## Screens
+
+When your work is easier to see than to read (a decision with trade-offs, progress on a long task, a table of results, a draft, a before and after), also build a screen: a small web page the user sees on your card, beside your brief. Skip it for short answers.
+
+- Before your first one, read `$AGENT_OFFICE_SCREENS/../_office/README.md`: where screens go, the office's stylesheet and parts, and examples to copy.
+- Make one folder per task in `$AGENT_OFFICE_SCREENS` and keep it up to date as the work moves. For long work, make it early with the plan, then fill it in.
+- Buttons with `data-send="…"` send you that text as the user's reply. Use them for decisions, and still list the decision in your brief.
 "#;
 
 /// Bumped whenever the chief of staff's instructions change, so a running one gets replaced.
