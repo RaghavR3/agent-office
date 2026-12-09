@@ -432,8 +432,11 @@ kbd {
   margin: 0;
   padding: 6px 12px;
   border-radius: 8px;
+  font: inherit;
   font-size: 12px;
   color: #ffb4a8;
+  border: 0;
+  cursor: pointer;
 }
 
 /* ---- dialogs: cream paper ------------------------------------------------------------- */

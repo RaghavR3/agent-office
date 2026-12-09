@@ -71,7 +71,14 @@ async fn send_to(sh: &Shared, id: &str, text: &str) -> anyhow::Result<()> {
             drop(o);
             pty::send(id, text).await
         }
-        Host::Orca => orca::send_prompt(id, text).await,
+        Host::Orca => {
+            // A terminal back at a shell prompt would run your message as a command.
+            let shell = sh.office.lock().await.live.terminals.iter().any(|t| t["handle"] == id && t["agentIdentity"] != "claude");
+            if shell {
+                anyhow::bail!("Claude isn't running in this terminal any more, so the message wasn't sent. Open it to see why.");
+            }
+            orca::send_prompt(id, text).await
+        }
     }
 }
 
@@ -186,6 +193,24 @@ async fn wait_ready(sh: &Shared, handle: &str, session_id: &str) -> bool {
             true
         }
     }
+}
+
+/// Whether Claude is running in a terminal yet, rather than the shell it was typed into.
+async fn claude_up(sh: &Shared, handle: &str, session_id: &str, secs: u64) -> bool {
+    for _ in 0..secs * 2 {
+        {
+            let o = sh.office.lock().await;
+            let up = match host_of(handle) {
+                Host::Orca => o.live.terminals.iter().any(|t| t["handle"] == handle && t["agentIdentity"] == "claude"),
+                _ => o.live.hooks.started(session_id),
+            };
+            if up {
+                return true;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    false
 }
 
 /// Claude's arguments for an agent. Every value is generated here; the task text is typed into
@@ -319,7 +344,9 @@ async fn spawn(
     };
     sh.nudge();
 
-    let command = format!("claude {}", args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" "));
+    // The leading space is for shells that ask something as they start: oh-my-zsh's "update?
+    // [Y/n]" reads a single key, which would otherwise be the c of claude.
+    let command = format!(" claude {}", args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" "));
     let created = match host {
         Host::Orca => orca::create_terminal(&selector, &command, &name).await.map(|h| (h, None)),
         Host::Cmux => cmux::create(&cwd, &command, &name, &password).await.map(|(ws, surface)| (format!("cmux:{surface}"), Some(ws))),
@@ -364,6 +391,25 @@ async fn spawn(
     }
     sh.nudge();
     let (handle, _) = created?;
+
+    // Typed into a shell, the launch can be mangled by whatever the shell does first. Check
+    // Claude really started, and never type the task into a shell. If the shell ran a mangled
+    // command and is back at its prompt, type it once more; if it's still waiting on something
+    // else, leave it for you, so the command can't arrive twice.
+    if matches!(host_of(&handle), Host::Orca | Host::Cmux) && !claude_up(sh, &handle, &session_id, 25).await {
+        let failed = host_of(&handle) == Host::Orca
+            && orca::read_screen(&handle)
+                .await
+                .is_ok_and(|s| !s.iter().any(|l| l.trim_start().starts_with("──")) && s.iter().any(|l| l.contains("command not found")));
+        if !(failed && type_line(sh, &handle, &command).await.is_ok() && claude_up(sh, &handle, &session_id, 25).await) {
+            let mut o = sh.office.lock().await;
+            o.live.starting.remove(&handle);
+            o.live.pending.retain(|p| p.id != pending_id);
+            drop(o);
+            sh.nudge();
+            anyhow::bail!("{name} didn't start: Claude isn't running in their terminal. Open it to see what the shell says, then remove {name} and hire again.");
+        }
+    }
 
     // Claude needs a moment to draw its prompt before it can take input.
     let ready = wait_ready(sh, &handle, &session_id).await;
@@ -862,6 +908,13 @@ async fn dismiss_request(sh: State<'_, Shared>, request_id: String) -> Res<()> {
     }
     o.save();
     drop(o);
+    sh.nudge();
+    Ok(())
+}
+
+#[tauri::command]
+async fn dismiss_error(sh: State<'_, Shared>) -> Res<()> {
+    sh.office.lock().await.live.error = None;
     sh.nudge();
     Ok(())
 }
@@ -1946,6 +1999,7 @@ pub fn run() {
             delegate,
             choose_route,
             dismiss_request,
+            dismiss_error,
             answer_request,
             answer_ask,
             brief_now,

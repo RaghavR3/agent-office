@@ -225,6 +225,7 @@ export const api = {
   chooseRoute: (requestId: string, label: string, room: string) =>
     invoke<void>("choose_route", { requestId, label, room }),
   dismissRequest: (requestId: string) => invoke<void>("dismiss_request", { requestId }),
+  dismissError: () => invoke<void>("dismiss_error"),
   briefNow: () => invoke<void>("brief_now"),
   dismissBriefItem: (index: number) => invoke<void>("dismiss_brief_item", { index }),
   cancelRequest: (requestId: string) => invoke<void>("cancel_request", { requestId }),

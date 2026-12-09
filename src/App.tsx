@@ -196,7 +196,11 @@ export default function App() {
           )}
         </div>
       )}
-      {snap.connected && snap.error && <p className="error-chip">{snap.error}</p>}
+      {snap.connected && snap.error && (
+        <button className="error-chip" title="Dismiss" onClick={() => api.dismissError()}>
+          {snap.error} <span aria-hidden>×</span>
+        </button>
+      )}
 
       {agent && <AgentDialog agent={agent} rooms={snap.rooms} now={now} host={host} onClose={close} />}
       {open?.kind === "cos" && <CosDialog name={snap.cosName} requests={snap.requests} snap={snap} onGo={goTo} onClose={close} />}

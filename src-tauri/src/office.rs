@@ -1264,7 +1264,8 @@ impl Office {
             connected: match self.live.host {
                 Host::Cmux => self.live.cmux_up,
                 Host::Builtin => self.live.claude.is_some(),
-                Host::Orca => self.live.error.is_none(),
+                // A failed action ("Couldn't add an agent") is shown as a chip; only a failed poll means Orca is away.
+                Host::Orca => self.live.error.as_deref().map_or(true, crate::sticky),
             },
             error: self.live.error.clone(),
             rooms: self.rooms(),
@@ -1753,6 +1754,18 @@ mod tests {
         assert!(Office::load(dir.clone()).p.ask_cos_name, "asked again until a name is picked");
         std::fs::write(dir.join("office.json"), r#"{"cosName":""}"#).unwrap();
         assert!(!Office::load(dir.clone()).p.ask_cos_name, "an office saved before this question isn't asked");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_failed_action_does_not_say_orca_is_away() {
+        let dir = std::env::temp_dir().join(format!("ao-office-{}", uuid::Uuid::new_v4()));
+        let mut o = Office::load(dir.clone());
+        o.live.host = Host::Orca;
+        o.live.error = Some("Couldn't add an agent: Orca took too long to answer terminal.create".into());
+        assert!(o.snapshot().connected);
+        o.live.error = Some("Couldn't reach Orca".into());
+        assert!(!o.snapshot().connected);
         std::fs::remove_dir_all(dir).ok();
     }
 
