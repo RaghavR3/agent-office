@@ -2,6 +2,8 @@
 //! and keeps up to date as it goes. Each agent has a folder of them under `screens/`, named
 //! after the agent; each screen is a folder with an `index.html` and an optional `screen.json`.
 //! The office shows them in a sandboxed frame on the `screen://` scheme, with no network.
+//! Screens outlive the agent: when a new hire gets a name someone had before, that someone's
+//! screens move to `_earlier/`, where the Screens view still shows them.
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -10,6 +12,9 @@ use tauri::http::{header, Response, StatusCode};
 
 /// Tells an agent which folder its screens go in.
 pub const ENV: &str = "AGENT_OFFICE_SCREENS";
+/// Who an agent's folder belongs to: their name as shown, and their room when hired.
+const OWNER: &str = ".agent.json";
+const EARLIER: &str = "_earlier";
 
 /// The office's stylesheet, script, font, guide and examples for screens, served at `/_office/`.
 const KIT: &[(&str, &[u8])] = &[
@@ -35,16 +40,27 @@ const CSP: &str = "default-src 'none'; script-src screen: 'unsafe-inline'; style
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Screen {
-    /// `<agent>/<screen>`, under the screens folder.
+    /// `<agent folder>/<screen>`, under the screens folder.
     pub path: String,
     pub title: String,
     pub updated_at: i64,
+    /// Who built it, as they were named.
+    pub agent: String,
+    /// The room they were in, when the office knows it.
+    pub room: String,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Meta {
     title: String,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default)]
+struct Owner {
+    name: String,
+    room: String,
 }
 
 pub fn root(data_dir: &Path) -> PathBuf {
@@ -61,7 +77,30 @@ pub fn slug(name: &str) -> String {
 pub fn agent_dir(data_dir: &Path, name: &str) -> PathBuf {
     let d = root(data_dir).join(slug(name));
     let _ = std::fs::create_dir_all(&d);
+    if !d.join(OWNER).exists() {
+        write_owner(&d, name, "");
+    }
     d
+}
+
+/// A new hire's folder. Screens left by whoever had the name before move to the earlier shelf
+/// first, so they don't turn up on the newcomer's card.
+pub fn hire_dir(data_dir: &Path, name: &str, room: &str) -> PathBuf {
+    let d = root(data_dir).join(slug(name));
+    if !in_folder(&root(data_dir), &slug(name)).is_empty() {
+        let shelf = root(data_dir).join(EARLIER);
+        let _ = std::fs::create_dir_all(&shelf);
+        let _ = std::fs::rename(&d, shelf.join(format!("{}-{}", slug(name), crate::office::now_ms())));
+    }
+    let _ = std::fs::create_dir_all(&d);
+    write_owner(&d, name, room);
+    d
+}
+
+fn write_owner(dir: &Path, name: &str, room: &str) {
+    if let Ok(s) = serde_json::to_string(&Owner { name: name.into(), room: room.into() }) {
+        let _ = std::fs::write(dir.join(OWNER), s);
+    }
 }
 
 /// Puts the kit where agents can read it.
@@ -77,8 +116,40 @@ pub fn write_kit(data_dir: &Path) -> std::io::Result<()> {
 
 /// An agent's screens, the most recently changed first.
 pub fn list(data_dir: &Path, name: &str) -> Vec<Screen> {
-    let agent = slug(name);
-    let Ok(entries) = std::fs::read_dir(root(data_dir).join(&agent)) else { return vec![] };
+    in_folder(&root(data_dir), &slug(name))
+}
+
+/// Screens whose agent isn't in the office any more: in folders no current agent has, and on
+/// the earlier shelf. `current` is the current agents' names. Newest first.
+pub fn earlier(data_dir: &Path, current: &[&str]) -> Vec<Screen> {
+    let root = root(data_dir);
+    let mine: Vec<String> = current.iter().map(|n| slug(n)).collect();
+    let folders = |dir: &Path| -> Vec<String> {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).filter_map(|e| e.file_name().to_str().map(String::from)).collect()
+    };
+    let mut out: Vec<Screen> = folders(&root)
+        .into_iter()
+        .filter(|f| !f.starts_with(['.', '_']) && !mine.contains(f))
+        .chain(folders(&root.join(EARLIER)).into_iter().map(|f| format!("{EARLIER}/{f}")))
+        .flat_map(|owner| in_folder(&root, &owner))
+        .collect();
+    out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    out
+}
+
+/// The screens in one agent folder (`wren`, or `_earlier/wren-…`), newest first.
+fn in_folder(root: &Path, owner: &str) -> Vec<Screen> {
+    let dir = root.join(owner);
+    let Ok(entries) = std::fs::read_dir(&dir) else { return vec![] };
+    let who: Owner = std::fs::read_to_string(dir.join(OWNER)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let agent = match who.name.trim() {
+        "" => {
+            let base = owner.rsplit('/').next().unwrap_or(owner);
+            let mut c = base.split('-').next().unwrap_or(base).chars();
+            c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+        }
+        n => n.to_string(),
+    };
     let mut out: Vec<Screen> = entries
         .flatten()
         .filter_map(|e| {
@@ -92,7 +163,7 @@ pub fn list(data_dir: &Path, name: &str) -> Vec<Screen> {
                 "" => folder.replace(['-', '_'], " "),
                 t => t.to_string(),
             };
-            Some(Screen { path: format!("{agent}/{folder}"), title, updated_at: newest(&dir, 2) })
+            Some(Screen { path: format!("{owner}/{folder}"), title, updated_at: newest(&dir, 2), agent: agent.clone(), room: who.room.clone() })
         })
         .collect();
     out.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
@@ -250,6 +321,38 @@ mod tests {
         assert_eq!(serve(&d, "/_office/office.js").headers()["content-type"], "text/javascript; charset=utf-8");
         assert_eq!(serve(&d, "/_office/examples/decision").status(), StatusCode::OK);
         assert_ne!(slug("_office"), "_office", "no agent's folder can be the kit's");
+    }
+
+    #[test]
+    fn a_new_hire_gets_an_empty_folder_and_the_old_screens_stay_findable() {
+        let d = scratch();
+        let first = hire_dir(&d, "Wren", "api");
+        page(&d, "wren/retry", "old");
+        assert_eq!(list(&d, "Wren")[0].agent, "Wren");
+        assert_eq!(list(&d, "Wren")[0].room, "api");
+
+        // Wren leaves; their screens are earlier work, not anyone's current screens.
+        let gone = earlier(&d, &[]);
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].path, "wren/retry");
+
+        // A new Wren is hired: the old screens move to the shelf.
+        let second = hire_dir(&d, "Wren", "docs");
+        assert_eq!(first, second);
+        assert!(list(&d, "Wren").is_empty());
+        let shelf = earlier(&d, &["Wren"]);
+        assert_eq!(shelf.len(), 1);
+        assert!(shelf[0].path.starts_with("_earlier/wren-") && shelf[0].path.ends_with("/retry"), "{}", shelf[0].path);
+        assert_eq!((shelf[0].agent.as_str(), shelf[0].room.as_str()), ("Wren", "api"));
+        assert_eq!(serve(&d, &format!("/{}/index.html", shelf[0].path)).body(), b"old");
+    }
+
+    #[test]
+    fn a_folder_without_an_owner_is_named_from_its_folder() {
+        let d = scratch();
+        page(&d, "elio/screens-build", "x");
+        assert_eq!(earlier(&d, &[])[0].agent, "Elio");
+        assert!(earlier(&d, &["Elio"]).is_empty());
     }
 
     #[test]

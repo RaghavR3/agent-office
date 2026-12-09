@@ -277,6 +277,8 @@ pub struct Snapshot {
     pub saved: Vec<SavedSession>,
     pub briefing: Option<Briefing>,
     pub briefing_busy: bool,
+    /// Screens whose agent isn't in the office any more, newest first.
+    pub earlier_screens: Vec<crate::screens::Screen>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1287,6 +1289,7 @@ impl Office {
             mcp: self.live.mcp_servers.clone(),
             briefing: self.p.briefing.clone(),
             briefing_busy: self.p.briefing_pending,
+            earlier_screens: crate::screens::earlier(&self.data_dir, &self.p.names.values().map(String::as_str).collect::<Vec<_>>()),
             saved: {
                 let open: HashSet<String> = self
                     .agents()

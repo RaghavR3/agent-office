@@ -69,10 +69,14 @@ export interface Agent {
 
 /** A page an agent built for what it's working on, served sandboxed by the office. */
 export interface Screen {
-  /** `<agent>/<screen>`, under the screens folder. */
+  /** `<agent folder>/<screen>`, under the screens folder. */
   path: string;
   title: string;
   updatedAt: number;
+  /** Who built it, as they were named. */
+  agent: string;
+  /** The room they were in, when the office knows it. */
+  room: string;
 }
 
 let screenBase = "screen://localhost/";
@@ -205,6 +209,8 @@ export interface Snapshot {
   /** The chief of staff's latest rundown of what needs you. */
   briefing: Briefing | null;
   briefingBusy: boolean;
+  /** Screens whose agent isn't in the office any more, newest first. */
+  earlierScreens: Screen[];
 }
 
 export interface LinkItem {

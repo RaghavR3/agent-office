@@ -332,7 +332,7 @@ async fn spawn(
         let attachments = o.attachments_dir().display().to_string();
         let shown = if role == "cos" { &name } else { resume.as_ref().map(|(_, n)| n).unwrap_or(&name) };
         let args = claude_args(role, start, &contract, &attachments, &screens::root(&o.data_dir).display().to_string(), shown);
-        let screens = (role != "cos").then(|| screens::agent_dir(&o.data_dir, &name));
+        let screens = (role != "cos").then(|| screens::hire_dir(&o.data_dir, &name, &room.name));
         o.live.pending.push(Pending {
             id: pending_id.clone(),
             name: name.clone(),
