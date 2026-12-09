@@ -73,6 +73,7 @@ const agents: Agent[] = [
   }),
   agent("a7", "Bea", "room-4", "working"),
   agent("a8", "Cleo", "room-4", "needs_you", "2 questions for you", true, {
+    screens: [{ path: "examples/questions", title: "Three bugs shaped for the next sprint", updatedAt: Date.now() - 3 * 60_000, agent: "Cleo", room: "prototypes" }],
     helpers: [helper("h4", "Benchmark trade-business pricing", "general-purpose")],
     ask: [
       {

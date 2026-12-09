@@ -458,3 +458,76 @@ td.num {
 .doc h2 {
   margin-top: 22px;
 }
+
+/* ---- what office.js shows when you answer (you don't add these yourself) ------------------- */
+
+[data-send] {
+  cursor: pointer;
+}
+
+.office-picked {
+  outline: 2.5px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.office-sent {
+  outline: 2.5px solid var(--green);
+  outline-offset: 2px;
+}
+
+.office-dim {
+  opacity: 0.45;
+}
+
+.office-busy {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+body.office-has-bar {
+  padding-bottom: 90px;
+}
+
+.office-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 1000;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  padding: 8px 8px 8px 16px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 10px 28px rgba(10, 8, 16, 0.28);
+}
+
+.office-bar:not(:has(button)) {
+  padding-right: 16px;
+}
+
+.office-bar.ok {
+  background: var(--green);
+}
+
+.office-bar.bad {
+  background: var(--red);
+}
+
+.office-bar button {
+  height: 32px;
+  border-color: rgba(255, 251, 243, 0.6);
+  background: transparent;
+  color: var(--paper);
+}
+
+.office-bar button.main {
+  border-color: var(--paper);
+  background: var(--paper);
+  color: var(--ink);
+}

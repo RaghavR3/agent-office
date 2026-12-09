@@ -522,14 +522,17 @@ export function AgentDialog({
   const sendFromScreen = useCallback(
     (text: string) => {
       setNotice(null);
-      api
-        .messageAgent(agent.id, text)
-        .then(() => {
+      return api.messageAgent(agent.id, text).then(
+        () => {
           setSent({ text, at: Date.now() });
-          setNotice(`Sent to ${agent.name}: ${text}`);
+          setNotice(`Sent to ${agent.name}`);
           reload();
-        })
-        .catch((e) => setNotice(String(e)));
+        },
+        (e) => {
+          setNotice(String(e));
+          throw e;
+        },
+      );
     },
     [agent.id, agent.name, reload],
   );
@@ -671,7 +674,7 @@ export function AgentDialog({
         </div>
       )}
       {onScreen ? (
-        <ScreenView screen={screen} onSend={sendFromScreen} />
+        <ScreenView screen={screen} to={agent.name} onSend={sendFromScreen} />
       ) : (
         <Latest agent={agent} events={events ?? []} busy={busy} sent={sent} />
       )}
