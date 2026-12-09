@@ -127,7 +127,6 @@ pub fn run() {
             commands::snapshot,
             commands::delegate,
             commands::choose_route,
-            commands::dismiss_request,
             commands::dismiss_error,
             commands::answer_request,
             commands::answer_ask,

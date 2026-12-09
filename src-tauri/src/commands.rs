@@ -283,17 +283,6 @@ pub async fn cancel_request(sh: State<'_, Shared>, request_id: String) -> Res<()
 }
 
 #[tauri::command]
-pub async fn dismiss_request(sh: State<'_, Shared>, request_id: String) -> Res<()> {
-    sh.change(|o| {
-        if let Some(r) = o.request_mut(&request_id) {
-            r.dismissed = true;
-        }
-    })
-    .await;
-    Ok(())
-}
-
-#[tauri::command]
 pub async fn dismiss_error(sh: State<'_, Shared>) -> Res<()> {
     sh.office.lock().await.live.error = None;
     sh.nudge();
