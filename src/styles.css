@@ -432,8 +432,11 @@ kbd {
   margin: 0;
   padding: 6px 12px;
   border-radius: 8px;
+  font: inherit;
   font-size: 12px;
   color: #ffb4a8;
+  border: 0;
+  cursor: pointer;
 }
 
 /* ---- dialogs: cream paper ------------------------------------------------------------- */
@@ -546,6 +549,72 @@ kbd {
 
 .dialog-body > :first-child {
   margin-top: 0;
+}
+
+/* A screen needs room: nearly the whole window, the page filling the card. */
+.dialog.wide {
+  width: min(1180px, calc(100% - 28px));
+  height: calc(100% - 84px);
+  max-height: none;
+}
+
+.dialog.wide .dialog-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.view-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.view-bar .seg {
+  margin-bottom: 0;
+}
+
+/* The wide card spaces its parts with a gap; the brief card needs it here. */
+.dialog:not(.wide) .view-bar {
+  margin-bottom: 14px;
+}
+
+.view-bar .quiet {
+  margin-left: auto;
+}
+
+.view-bar .screen-note {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--green);
+}
+
+.screen-title {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.screen-pick {
+  max-width: 420px;
+  padding: 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.screen-frame {
+  flex: 1;
+  width: 100%;
+  min-height: 360px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
 }
 
 .dialog-foot {
@@ -1014,6 +1083,156 @@ blockquote {
 .bar-btn:hover,
 .bar-btn.on {
   background: rgba(255, 255, 255, 0.16);
+}
+
+.bar-btn .count {
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  line-height: 17px;
+  text-align: center;
+}
+
+/* ---- the Screens view: every agent's screen as a live tile ---------------------------------- */
+
+.screens-view {
+  position: absolute;
+  inset: 52px 14px 14px;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: var(--pop);
+  animation: rise 0.16s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+.screens-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 14px 14px 12px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.screens-head > div {
+  flex: 1;
+}
+
+.screens-head h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 680;
+}
+
+.screens-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 6px 20px 24px;
+}
+
+.screens-body h3 {
+  margin: 16px 0 10px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 388px);
+  gap: 16px;
+  margin-bottom: 8px;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.tile.t-red {
+  border: 2px solid var(--red);
+  box-shadow: 0 0 0 3px rgba(196, 70, 58, 0.14);
+}
+
+.tile:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+.tile-head,
+.tile-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+}
+
+.tile-head {
+  border-bottom: 1px solid var(--line);
+}
+
+.tile-head .portrait {
+  border-radius: 6px;
+}
+
+.tile-foot {
+  border-top: 1px solid var(--line);
+  background: var(--paper-2);
+}
+
+.tile-foot b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The page at full size, scaled down to fit: 1200 × 760 at 0.32. */
+.tile-frame {
+  position: relative;
+  height: 243px;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+.tile-frame iframe {
+  width: 1200px;
+  height: 760px;
+  border: 0;
+  transform: scale(0.32);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.tile-open {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.tile-open:focus-visible {
+  outline-offset: -4px;
+}
+
+.screen-note.bad {
+  color: var(--red);
 }
 
 .team {

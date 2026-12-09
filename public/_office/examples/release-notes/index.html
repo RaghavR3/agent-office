@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Release notes, week of 23 Nov</title>
+<link rel="stylesheet" href="/_office/office.css">
+<script src="/_office/office.js"></script>
+</head>
+<body>
+  <h1>Release notes, week of 23 Nov</h1>
+  <p class="sub">From the 9 PRs merged in web-app and api. One needs your call before I publish.</p>
+
+  <div class="cols side">
+    <div class="stack">
+      <div class="card">
+        <h2 class="good">New</h2>
+        <table>
+          <tr><td>Approvals on mobile</td><td class="num"><a href="https://github.com/acme/web-app/pull/301">#301</a></td></tr>
+        </table>
+        <div class="question" style="margin-top: 8px">
+          <b>Bulk approvals</b> (#307) is behind the new-approvals flag. Keep it in the notes?
+          <div class="row">
+            <button class="small" data-send="Keep bulk approvals in the notes.">Keep</button>
+            <button class="small main" data-send="Leave bulk approvals out of the notes.">Cut</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h2 style="color: var(--blue)">Improved</h2>
+        <table>
+          <tr><td>Faster CSV export</td><td class="num"><a href="https://github.com/acme/web-app/pull/296">#296</a></td></tr>
+          <tr><td>Clearer sync errors</td><td class="num"><a href="https://github.com/acme/api/pull/312">#312</a></td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h2 class="bad">Fixed</h2>
+        <table>
+          <tr><td>Sign-up button on small phones</td><td class="num"><a href="https://github.com/acme/web-app/pull/318">#318</a></td></tr>
+          <tr><td class="muted">3 smaller fixes</td><td class="num muted">#290 #305 #311</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3>Plan</h3>
+      <div class="row small muted" style="margin-bottom: 10px">3 of 5 done <span class="spacer"></span></div>
+      <div class="meter" style="margin-bottom: 12px"><span style="width: 60%"></span></div>
+      <ul class="checklist">
+        <li class="done">Find the PRs merged this week (9)</li>
+        <li class="done">Group into new, improved and fixed</li>
+        <li class="done">Link each change to its PR</li>
+        <li class="ask">Check anything behind a flag: asks you</li>
+        <li>Publish to Notion</li>
+      </ul>
+    </div>
+  </div>
+</body>
+</html>

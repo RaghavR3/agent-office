@@ -7,7 +7,11 @@ import { emit } from "@tauri-apps/api/event";
 import "@fontsource-variable/archivo/wdth.css";
 import "../styles.css";
 import App from "../App";
+import { setScreenBase } from "../api";
 import type { Agent, CosRequest, Room, Snapshot } from "../api";
+
+// Screens come from the kit's examples here, not the office's screen:// scheme.
+setScreenBase("/_office/");
 
 const rooms: Room[] = ["api", "web-app", "data-tools", "docs", "prototypes", "infra", "mobile", "billing"].map((name, i) => ({
   id: `room-${i}`,
@@ -40,6 +44,7 @@ const agent = (id: string, name: string, roomId: string, state: Agent["state"], 
   ask: null,
   desk: null,
   blocked: false,
+  screens: [],
   work: { Otto: 140, Wren: 40, Iris: 75, Mabel: 12, Bea: 30, Cleo: 95 }[name] ?? 0,
   ...extra,
 });
@@ -54,11 +59,18 @@ const agents: Agent[] = [
       questions: [{ q: "How often should the retry job run?", options: ["Hourly", "Daily", "Every 6 hours"] }],
       links: [{ label: "PR #212 in api", url: "https://github.com/acme/api/pull/212" }],
     },
+    screens: [{ path: "examples/decision", title: "How often should failed syncs retry?", updatedAt: Date.now() - 4 * 60_000, agent: "Wren", room: "api" }],
   }),
-  agent("a3", "Iris", "room-1", "done", "Opened PR #318, which fixes the signup button on small phones.", true),
+  agent("a3", "Iris", "room-1", "done", "Opened PR #318, which fixes the signup button on small phones.", true, {
+    screens: [{ path: "examples/before-after", title: "Sign-up button on a 320px phone", updatedAt: Date.now() - 2 * 3_600_000, agent: "Iris", room: "web-app" }],
+  }),
   agent("a4", "Hugo", "room-1", "idle"),
-  agent("a5", "Mabel", "room-2", "working"),
-  agent("a6", "Ada", "room-3", "waiting", "Waiting for your OK to use Bash"),
+  agent("a5", "Mabel", "room-2", "working", "", false, {
+    screens: [{ path: "examples/dashboard", title: "Split the sync queue by workspace", updatedAt: Date.now() - 20_000, agent: "Mabel", room: "data-tools" }],
+  }),
+  agent("a6", "Ada", "room-3", "waiting", "Waiting for your OK to use Bash", false, {
+    screens: [{ path: "examples/release-notes", title: "Release notes, week of 23 Nov", updatedAt: Date.now() - 6 * 60_000, agent: "Ada", room: "docs" }],
+  }),
   agent("a7", "Bea", "room-4", "working"),
   agent("a8", "Cleo", "room-4", "needs_you", "2 questions for you", true, {
     helpers: [helper("h4", "Benchmark trade-business pricing", "general-purpose")],
@@ -169,6 +181,8 @@ const snap: Snapshot = {
     ],
   },
   briefingBusy: false,
+  // A screen left by an agent no longer in the office; a kit example stands in for it.
+  earlierScreens: [{ path: "examples/dashboard", title: "Dark mode tokens", updatedAt: Date.now() - 26 * 3_600_000, agent: "Hugo", room: "web-app" }],
   saved: [
     { id: "0b86e6b1-4542-4adc-a368-bcbfed609610", name: "Ring article edit", roomId: "room-0", savedAt: Date.now() - 3 * 3_600_000, open: false },
   ],

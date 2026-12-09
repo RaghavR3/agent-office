@@ -63,7 +63,27 @@ export interface Agent {
   work: number;
   /** Claude is on a screen only you can answer in its terminal, like trusting a folder. */
   blocked: boolean;
+  /** Pages the agent built for its work, the most recently changed first. */
+  screens: Screen[];
 }
+
+/** A page an agent built for what it's working on, served sandboxed by the office. */
+export interface Screen {
+  /** `<agent folder>/<screen>`, under the screens folder. */
+  path: string;
+  title: string;
+  updatedAt: number;
+  /** Who built it, as they were named. */
+  agent: string;
+  /** The room they were in, when the office knows it. */
+  room: string;
+}
+
+let screenBase = "screen://localhost/";
+/** Where screens load from: the office's screen:// scheme, or a folder in the design preview. */
+export const setScreenBase = (base: string) => (screenBase = base);
+/** A screen's address. The time makes it reload when the agent changes it; `y` keeps your place. */
+export const screenSrc = (s: Screen, y = 0) => `${screenBase}${s.path}/index.html?v=${s.updatedAt}${y > 0 ? `#office-y=${Math.round(y)}` : ""}`;
 
 export interface CosRequest {
   id: string;
@@ -189,6 +209,8 @@ export interface Snapshot {
   /** The chief of staff's latest rundown of what needs you. */
   briefing: Briefing | null;
   briefingBusy: boolean;
+  /** Screens whose agent isn't in the office any more, newest first. */
+  earlierScreens: Screen[];
 }
 
 export interface LinkItem {
@@ -225,6 +247,7 @@ export const api = {
   chooseRoute: (requestId: string, label: string, room: string) =>
     invoke<void>("choose_route", { requestId, label, room }),
   dismissRequest: (requestId: string) => invoke<void>("dismiss_request", { requestId }),
+  dismissError: () => invoke<void>("dismiss_error"),
   briefNow: () => invoke<void>("brief_now"),
   dismissBriefItem: (index: number) => invoke<void>("dismiss_brief_item", { index }),
   cancelRequest: (requestId: string) => invoke<void>("cancel_request", { requestId }),

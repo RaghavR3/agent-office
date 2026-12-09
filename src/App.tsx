@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { Snapshot, api, hostName, isBusy } from "./api";
+import { Screen, Snapshot, api, hostName, isBusy } from "./api";
 import { Office } from "./office/Office";
 import { setTheme, themeFor } from "./office/art";
 import type { World } from "./office/world";
@@ -13,10 +13,14 @@ import { NameCosDialog } from "./ui/NameCosDialog";
 import { QuitDialog } from "./ui/QuitDialog";
 import { TerminalPanel } from "./ui/TerminalPanel";
 import { SettingsDialog } from "./ui/SettingsDialog";
+import { EarlierScreenDialog, ScreensView } from "./ui/ScreensView";
 import { Toasts } from "./ui/Toasts";
 
 type Open =
-  | { kind: "agent"; id: string }
+  // An agent's card; opened from the Screens view, it shows that screen and closes back to it.
+  | { kind: "agent"; id: string; screen?: string; from?: "screens" }
+  | { kind: "screens" }
+  | { kind: "screen"; screen: Screen }
   | { kind: "cos" }
   | { kind: "hire"; roomId: string; roomName: string; slot: number | null }
   | { kind: "addroom" }
@@ -90,6 +94,7 @@ export default function App() {
       }
       if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key.toLowerCase() === "t") setTeam((t) => !t);
+      if (e.key.toLowerCase() === "v") setOpen((o) => (o?.kind === "screens" ? null : { kind: "screens" }));
       // N walks you to the next person waiting on you.
       if (e.key.toLowerCase() === "n") {
         // Swallow the key, or the dialog that opens would type it.
@@ -146,6 +151,7 @@ export default function App() {
         onOpenCos={openCos}
         onAddRoom={() => setOpen({ kind: "addroom" })}
         onSettings={openSettings}
+        onScreens={() => setOpen({ kind: "screens" })}
         onZoom={(d) => world.current?.zoomBy(d)}
       />
       <Toasts requests={snap.requests} onGo={goTo} />
@@ -196,9 +202,31 @@ export default function App() {
           )}
         </div>
       )}
-      {snap.connected && snap.error && <p className="error-chip">{snap.error}</p>}
+      {snap.connected && snap.error && (
+        <button className="error-chip" title="Dismiss" onClick={() => api.dismissError()}>
+          {snap.error} <span aria-hidden>×</span>
+        </button>
+      )}
 
-      {agent && <AgentDialog agent={agent} rooms={snap.rooms} now={now} host={host} onClose={close} />}
+      {agent && open?.kind === "agent" && (
+        <AgentDialog
+          agent={agent}
+          rooms={snap.rooms}
+          now={now}
+          host={host}
+          screenPath={open.screen}
+          onClose={open.from === "screens" ? () => setOpen({ kind: "screens" }) : close}
+        />
+      )}
+      {open?.kind === "screens" && (
+        <ScreensView
+          snap={snap}
+          now={now}
+          onOpen={(t) => setOpen(t.agent ? { kind: "agent", id: t.agent.id, screen: t.screen.path, from: "screens" } : { kind: "screen", screen: t.screen })}
+          onClose={close}
+        />
+      )}
+      {open?.kind === "screen" && <EarlierScreenDialog screen={open.screen} now={now} onClose={() => setOpen({ kind: "screens" })} />}
       {open?.kind === "cos" && <CosDialog name={snap.cosName} requests={snap.requests} snap={snap} onGo={goTo} onClose={close} />}
       {open?.kind === "hire" && (
         <HireDialog

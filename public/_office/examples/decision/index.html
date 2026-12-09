@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How often should failed syncs retry?</title>
+<link rel="stylesheet" href="/_office/office.css">
+<script src="/_office/office.js"></script>
+<style>
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
+  .heads, .option { display: grid; grid-template-columns: 170px repeat(3, minmax(0, 1fr)); align-items: center; padding: 0 16px; }
+  .heads { font-size: 11.5px; font-weight: 700; color: var(--ink-3); margin-bottom: 8px; }
+  .option { width: 100%; min-height: 70px; margin-bottom: 10px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+  .option:hover { border-color: var(--ink); }
+  .option.pick { border: 2px solid var(--ink); background: #eef6f1; box-shadow: 0 3px 0 var(--ink); }
+  .option b { font-size: 17px; }
+  .name { display: flex; flex-direction: column; gap: 3px; }
+  .name b { font-size: 15px; }
+  .tag { align-self: flex-start; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 5px; background: var(--green); color: #fff; }
+  .bad { color: var(--red); font-weight: 700; }
+  .ok { color: var(--green); font-weight: 700; }
+  .why { padding: 14px 18px; border-radius: 12px; background: var(--paper-2); }
+  .why ul { margin: 6px 0 0; padding-left: 18px; }
+  .card { padding: 16px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; margin-bottom: 14px; }
+  .plot { position: relative; height: 200px; margin: 10px 0 6px 34px; border-left: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); }
+  .zone { position: absolute; left: 67%; top: 0; right: 0; bottom: 0; border-left: 1.5px dashed var(--red); background: repeating-linear-gradient(135deg, rgba(196, 70, 58, 0.1) 0 6px, transparent 6px 12px); }
+  .zone span { position: absolute; left: 6px; top: 4px; font-size: 11px; font-weight: 700; color: var(--red); }
+  .dot { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; }
+  .label { position: absolute; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .axis { display: flex; justify-content: space-between; margin-left: 34px; font-size: 11px; color: var(--ink-3); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  td { padding: 5px 0; border-bottom: 1px solid var(--line); }
+  td:last-child { text-align: right; font-weight: 700; }
+  .actions { display: flex; gap: 8px; margin-top: 18px; }
+  .actions button { height: 40px; padding: 0 16px; border-radius: 10px; border: 1.5px solid var(--ink); background: var(--paper); font: inherit; font-weight: 700; cursor: pointer; }
+  .actions button.main { background: var(--ink); color: var(--paper); }
+</style>
+</head>
+<body>
+  <h1 style="margin: 0; font-size: 26px">How often should failed syncs retry?</h1>
+  <p style="margin: 4px 0 22px; color: var(--ink-2)">The retry job in PR #212 is ready. It only needs a schedule. I'd go with every 6 hours.</p>
+
+  <div class="layout">
+    <div>
+      <div class="heads"><span></span><span>Extra API calls a day</span><span>Longest a failed sync waits</span><span>acme-prod rate limit</span></div>
+      <button class="option" data-send="Run the retry job hourly.">
+        <span class="name"><b>Hourly</b></span><b>2,400</b><b>1 hour</b><span class="bad">Goes over most days</span>
+      </button>
+      <button class="option pick" data-send="Go with every 6 hours.">
+        <span class="name"><b>Every 6 hours</b><span class="tag">I recommend this</span></span><b>400</b><b>6 hours</b><span class="ok">Stays under</span>
+      </button>
+      <button class="option" data-send="Run the retry job daily.">
+        <span class="name"><b>Daily</b></span><b>100</b><b>24 hours</b><span class="ok">Stays under</span>
+      </button>
+      <div class="why">
+        <b>Why every 6 hours</b>
+        <ul>
+          <li>acme-prod already hit its rate limit 812 times this week. Hourly retries would add to that.</li>
+          <li>Most failures are timeouts that clear within a few hours, so waiting longer rarely loses data.</li>
+          <li>Daily is cheaper, but a customer could wait a full day to see their data.</li>
+        </ul>
+      </div>
+      <div class="actions">
+        <button class="main" data-send="Go with every 6 hours.">Go with every 6 hours</button>
+        <button data-send="Run the retry job hourly.">Hourly</button>
+        <button data-send="Run the retry job daily.">Daily</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <b>The trade-off</b>
+        <div class="plot">
+          <div class="zone"><span>Over acme-prod's<br>rate limit</span></div>
+          <div class="dot" style="left: 4%; top: 0; background: var(--ink-2)"></div>
+          <div class="label" style="left: calc(4% + 12px); top: -8px">Daily</div>
+          <div class="dot" style="left: 16%; top: 75%; background: var(--green); box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--green)"></div>
+          <div class="label" style="left: calc(16% + 14px); top: calc(75% - 22px); color: var(--green)">Every 6 hours</div>
+          <div class="dot" style="left: 96%; top: 96%; background: var(--red)"></div>
+          <div class="label" style="right: 8%; top: calc(96% - 26px); color: var(--red)">Hourly</div>
+        </div>
+        <div class="axis"><span>0</span><span>Extra API calls a day</span><span>2,500</span></div>
+        <p style="margin: 6px 0 0; font-size: 11.5px; color: var(--ink-3)">Up: the longest a failed sync waits (0 to 24 hours)</p>
+      </div>
+      <div class="card">
+        <b>Failed syncs this week</b>
+        <table>
+          <tr><td>acme-prod</td><td>429 Rate limited</td><td>812</td></tr>
+          <tr><td>northwind</td><td>Timeout after 30s</td><td>304</td></tr>
+          <tr><td>globex</td><td>401 Unauthorized</td><td>97</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

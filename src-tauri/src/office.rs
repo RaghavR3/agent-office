@@ -252,6 +252,8 @@ pub struct AgentView {
     pub work: u32,
     /// Claude is on a screen only you can answer in its terminal, like trusting a folder.
     pub blocked: bool,
+    /// Pages the agent built for its work, the most recently changed first.
+    pub screens: Vec<crate::screens::Screen>,
     #[serde(skip)]
     pub transcript: Option<PathBuf>,
 }
@@ -275,6 +277,8 @@ pub struct Snapshot {
     pub saved: Vec<SavedSession>,
     pub briefing: Option<Briefing>,
     pub briefing_busy: bool,
+    /// Screens whose agent isn't in the office any more, newest first.
+    pub earlier_screens: Vec<crate::screens::Screen>,
 }
 
 #[derive(Serialize, Clone)]
@@ -1092,6 +1096,10 @@ impl Office {
                 desk: self.p.desks.get(&handle).copied(),
                 work: self.live.work.get(&handle).copied().unwrap_or(0),
                 blocked: blocked.is_some(),
+                screens: match self.p.names.get(&handle) {
+                    Some(n) if !is_cos => crate::screens::list(&self.data_dir, n),
+                    _ => vec![],
+                },
                 prompt: self
                     .live
                     .prompts
@@ -1138,6 +1146,7 @@ impl Office {
                 ask: None,
                 desk: p.desk,
                 work: 0,
+                screens: vec![],
                 blocked: false,
                 area: p.area.clone(),
                 transcript: None,
@@ -1264,7 +1273,8 @@ impl Office {
             connected: match self.live.host {
                 Host::Cmux => self.live.cmux_up,
                 Host::Builtin => self.live.claude.is_some(),
-                Host::Orca => self.live.error.is_none(),
+                // A failed action ("Couldn't add an agent") is shown as a chip; only a failed poll means Orca is away.
+                Host::Orca => self.live.error.as_deref().map_or(true, crate::sticky),
             },
             error: self.live.error.clone(),
             rooms: self.rooms(),
@@ -1279,6 +1289,7 @@ impl Office {
             mcp: self.live.mcp_servers.clone(),
             briefing: self.p.briefing.clone(),
             briefing_busy: self.p.briefing_pending,
+            earlier_screens: crate::screens::earlier(&self.data_dir, &self.p.names.values().map(String::as_str).collect::<Vec<_>>()),
             saved: {
                 let open: HashSet<String> = self
                     .agents()
@@ -1753,6 +1764,18 @@ mod tests {
         assert!(Office::load(dir.clone()).p.ask_cos_name, "asked again until a name is picked");
         std::fs::write(dir.join("office.json"), r#"{"cosName":""}"#).unwrap();
         assert!(!Office::load(dir.clone()).p.ask_cos_name, "an office saved before this question isn't asked");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_failed_action_does_not_say_orca_is_away() {
+        let dir = std::env::temp_dir().join(format!("ao-office-{}", uuid::Uuid::new_v4()));
+        let mut o = Office::load(dir.clone());
+        o.live.host = Host::Orca;
+        o.live.error = Some("Couldn't add an agent: Orca took too long to answer terminal.create".into());
+        assert!(o.snapshot().connected);
+        o.live.error = Some("Couldn't reach Orca".into());
+        assert!(!o.snapshot().connected);
         std::fs::remove_dir_all(dir).ok();
     }
 

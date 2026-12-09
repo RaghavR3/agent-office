@@ -12,6 +12,7 @@ export function Portrait({ who, size = 28, tone }: { who: { name: string; role: 
 /** The card you get when you talk to someone: a game-style dialog anchored to the bottom. */
 export function Dialog({
   label,
+  wide,
   head,
   title,
   sub,
@@ -20,6 +21,8 @@ export function Dialog({
   footer,
 }: {
   label: string;
+  /** Room for a screen: nearly the whole window. */
+  wide?: boolean;
   head: ReactNode;
   title: ReactNode;
   sub?: ReactNode;
@@ -42,7 +45,7 @@ export function Dialog({
   }, [onClose]);
 
   return (
-    <section className="dialog" role="dialog" aria-label={label} ref={ref}>
+    <section className={wide ? "dialog wide" : "dialog"} role="dialog" aria-label={label} ref={ref}>
       <header className="dialog-head">
         {head}
         <div className="dialog-title">
