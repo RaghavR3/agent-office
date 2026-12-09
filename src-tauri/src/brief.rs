@@ -93,16 +93,14 @@ pub fn strip_fenced(text: &str, tag: &str) -> String {
 }
 
 pub fn from_message(text: &str) -> Brief {
-    if let Some(body) = fenced(text, "brief") {
-        if let Ok(mut b) = serde_json::from_str::<Brief>(&body) {
-            if b.links.is_empty() {
-                b.links = links_in(text);
-            }
-            if b.status.is_empty() {
-                b.status = "done".into();
-            }
-            return b;
+    if let Some(body) = fenced(text, "brief") && let Ok(mut b) = serde_json::from_str::<Brief>(&body) {
+        if b.links.is_empty() {
+            b.links = links_in(text);
         }
+        if b.status.is_empty() {
+            b.status = "done".into();
+        }
+        return b;
     }
     fallback(text)
 }

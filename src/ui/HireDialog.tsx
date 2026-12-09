@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Room, SavedSession, ago, api, areaColor } from "../api";
-import { Dialog } from "./Dialog";
+import { Dialog, IconHead } from "./Dialog";
 import { Attachment, Composer, withAttachments } from "./Composer";
 
 export function HireDialog({
@@ -34,11 +34,9 @@ export function HireDialog({
       label={`Hire for ${roomName}`}
       onClose={onClose}
       head={
-        <span className="portrait t-empty" style={{ width: 52, height: 52 }} aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="22" height="22">
-            <path d="M8 3v10M3 8h10" />
-          </svg>
-        </span>
+        <IconHead>
+          <path d="M8 3v10M3 8h10" />
+        </IconHead>
       }
       title={`A new desk in ${roomName}`}
       sub={<span>The new agent walks in, sits down and starts on whatever you write here.</span>}

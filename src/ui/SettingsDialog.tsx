@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Setup, api } from "../api";
+import { Setup, api, listNames } from "../api";
 import { isSummer } from "../office/art";
-import { Dialog } from "./Dialog";
+import { Dialog, IconHead } from "./Dialog";
 
 const HOSTS: { id: Setup["preference"]; label: string }[] = [
   { id: "auto", label: "Automatic" },
@@ -9,8 +9,6 @@ const HOSTS: { id: Setup["preference"]; label: string }[] = [
   { id: "cmux", label: "cmux" },
   { id: "builtin", label: "Built-in" },
 ];
-
-const names = (list: string[]) => (list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`);
 
 function hostLine(s: Setup): string {
   if (s.host === "builtin") {
@@ -54,14 +52,12 @@ export function SettingsDialog({ setup, cosName, dreamHouse, onClose }: { setup:
       label="Settings"
       onClose={onClose}
       head={
-        <span className="portrait t-empty" style={{ width: 52, height: 52 }} aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="22" height="22">
-            <path d="M3 4.5h10M3 8h10M3 11.5h10" />
-            <circle cx="6" cy="4.5" r="1.4" />
-            <circle cx="10.5" cy="8" r="1.4" />
-            <circle cx="5" cy="11.5" r="1.4" />
-          </svg>
-        </span>
+        <IconHead>
+          <path d="M3 4.5h10M3 8h10M3 11.5h10" />
+          <circle cx="6" cy="4.5" r="1.4" />
+          <circle cx="10.5" cy="8" r="1.4" />
+          <circle cx="5" cy="11.5" r="1.4" />
+        </IconHead>
       }
       title="Settings"
       sub={<span>How the office connects to your terminals.</span>}
@@ -83,7 +79,7 @@ export function SettingsDialog({ setup, cosName, dreamHouse, onClose }: { setup:
         <p className="quiet">{hostLine(setup)}</p>
         {setup.elsewhere.length > 0 && (
           <p className="warn">
-            {names(setup.elsewhere)} {setup.elsewhere.length === 1 ? "is" : "are"} still running in the office's own terminals, out of
+            {listNames(setup.elsewhere)} {setup.elsewhere.length === 1 ? "is" : "are"} still running in the office's own terminals, out of
             sight here. Switch to Built-in to see them; quitting stops them.
           </p>
         )}

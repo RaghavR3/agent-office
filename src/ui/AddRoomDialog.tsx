@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api } from "../api";
-import { Dialog } from "./Dialog";
+import { Dialog, IconHead } from "./Dialog";
 
 export function AddRoomDialog({ host, onClose }: { host: string; onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
@@ -25,11 +25,9 @@ export function AddRoomDialog({ host, onClose }: { host: string; onClose: () => 
       label="Add a room"
       onClose={onClose}
       head={
-        <span className="portrait t-empty" style={{ width: 52, height: 52 }} aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="22" height="22">
-            <path d="M8 3v10M3 8h10" />
-          </svg>
-        </span>
+        <IconHead>
+          <path d="M8 3v10M3 8h10" />
+        </IconHead>
       }
       title="Add a room"
       sub={<span>A room is a folder your agents work in, usually a code repo.</span>}

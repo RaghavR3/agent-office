@@ -246,7 +246,6 @@ export const api = {
   delegate: (text: string, files: string[]) => invoke<string>("delegate", { text, files }),
   chooseRoute: (requestId: string, label: string, room: string) =>
     invoke<void>("choose_route", { requestId, label, room }),
-  dismissRequest: (requestId: string) => invoke<void>("dismiss_request", { requestId }),
   dismissError: () => invoke<void>("dismiss_error"),
   briefNow: () => invoke<void>("brief_now"),
   dismissBriefItem: (index: number) => invoke<void>("dismiss_brief_item", { index }),
@@ -321,6 +320,12 @@ export function ago(ms: number, now: number): string {
   if (h < 24) return `${h}h ago`;
   return `${Math.round(h / 24)}d ago`;
 }
+
+/** "Ann", "Ann and Bo", "Ann, Bo and Cy". */
+export const listNames = (names: string[]) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** The first two names, then how many more: "Ann and Bo", "Ann, Bo and 3 more". */
+export const fewNames = (names: string[]) => (names.length <= 2 ? names.join(" and ") : `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`);
 
 export const hostName = (s: Setup) => (s.host === "cmux" ? "cmux" : s.host === "builtin" ? "the terminal" : "Orca");
 
