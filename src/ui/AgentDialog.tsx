@@ -471,12 +471,15 @@ export function AgentDialog({
   rooms,
   now,
   host,
+  screenPath,
   onClose,
 }: {
   agent: Agent;
   rooms: Room[];
   now: number;
   host: string;
+  /** Open on this screen, as when you pick it in the Screens view. */
+  screenPath?: string;
   onClose: () => void;
 }) {
   const [showWork, setShowWork] = useState(false);
@@ -487,8 +490,8 @@ export function AgentDialog({
   const [sent, setSent] = useState<{ text: string; at: number } | null>(null);
   const [restore, setRestore] = useState<{ text: string; n: number } | null>(null);
   // The agent's own page for its work, when it built one; the brief is a tab away.
-  const [view, setView] = useState<"screen" | "brief">(agent.screens.length ? "screen" : "brief");
-  const [picked, setPicked] = useState<string | null>(null);
+  const [view, setView] = useState<"screen" | "brief">(screenPath || agent.screens.length ? "screen" : "brief");
+  const [picked, setPicked] = useState<string | null>(screenPath ?? null);
   const screen = agent.screens.find((s) => s.path === picked) ?? agent.screens[0];
   const onScreen = view === "screen" && !!screen;
   const room = rooms.find((r) => r.id === agent.roomId)?.name ?? "";
@@ -505,9 +508,9 @@ export function AgentDialog({
     setOpenHelper(null);
     setNotice(null);
     setSent(null);
-    setView(agent.screens.length ? "screen" : "brief");
-    setPicked(null);
-  }, [agent.id]);
+    setView(screenPath || agent.screens.length ? "screen" : "brief");
+    setPicked(screenPath ?? null);
+  }, [agent.id, screenPath]);
 
   // On a screen, a notice sits in the bar above it for a moment instead of covering the page.
   useEffect(() => {

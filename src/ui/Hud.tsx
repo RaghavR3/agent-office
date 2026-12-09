@@ -198,6 +198,7 @@ export function Hud({
   finished,
   team,
   onToggleTeam,
+  onScreens,
   onOpenAgent,
   onOpenCos,
   onAddRoom,
@@ -209,6 +210,7 @@ export function Hud({
   finished: Agent[];
   team: boolean;
   onToggleTeam: () => void;
+  onScreens: () => void;
   onOpenAgent: (id: string) => void;
   onOpenCos: () => void;
   onAddRoom: () => void;
@@ -220,6 +222,7 @@ export function Hud({
   const workers = snap.agents.filter((a) => a.role === "worker");
   const working = workers.filter((a) => a.state === "working").length;
   const routing = snap.requests.some(isBusy);
+  const shown = snap.agents.filter((a) => a.screens.length).length;
 
   return (
     <>
@@ -268,6 +271,9 @@ export function Hud({
             {!snap.notifications && <path d="M2.5 2.5l11 11" />}
           </svg>
           {snap.notifications ? "On" : "Off"}
+        </button>
+        <button className="bar-btn" onClick={onScreens} title="Every agent's screen, the ones that need you first">
+          Screens {shown > 0 && <span className="count">{shown}</span>} <kbd>V</kbd>
         </button>
         <button className={`bar-btn${team ? " on" : ""}`} onClick={onToggleTeam} aria-pressed={team}>
           Team <kbd>T</kbd>
