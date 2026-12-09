@@ -577,6 +577,11 @@ kbd {
   margin-bottom: 0;
 }
 
+/* The wide card spaces its parts with a gap; the brief card needs it here. */
+.dialog:not(.wide) .view-bar {
+  margin-bottom: 14px;
+}
+
 .view-bar .quiet {
   margin-left: auto;
 }
