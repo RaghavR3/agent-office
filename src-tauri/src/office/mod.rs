@@ -11,6 +11,11 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+mod cos;
+mod sync;
+
+pub use cos::Action;
+
 pub const DEFAULT_COS_NAME: &str = "Raggy";
 pub const HQ: &str = "hq";
 
@@ -179,25 +184,6 @@ pub struct RouteOption {
     pub room: String,
 }
 
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct Route {
-    #[serde(rename = "ref")]
-    reference: String,
-    action: String,
-    room: String,
-    agent: String,
-    area: String,
-    task: String,
-    question: String,
-    options: Vec<RouteOption>,
-    text: String,
-}
-
-pub enum Action {
-    Dispatch { request: String, room: String, area: String, agent: String, task: String },
-}
-
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Room {
@@ -256,6 +242,13 @@ pub struct AgentView {
     pub screens: Vec<crate::screens::Screen>,
     #[serde(skip)]
     pub transcript: Option<PathBuf>,
+}
+
+impl AgentView {
+    /// Claude's id for the session, which names its transcript.
+    pub fn session_id(&self) -> Option<String> {
+        Some(self.transcript.as_ref()?.file_stem()?.to_str()?.to_string())
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -544,37 +537,6 @@ impl Office {
             .collect()
     }
 
-    /// The room a folder belongs to, and the area within it: the deepest match wins.
-    fn folder_place(rooms: &[Room], cwd: &str) -> (String, Option<String>) {
-        let within = |p: &str| cwd == p || cwd.starts_with(&format!("{p}/"));
-        let area = rooms.iter().flat_map(|r| r.areas.iter().map(move |a| (r, a))).filter(|(_, a)| within(&a.path)).max_by_key(|(_, a)| a.path.len());
-        if let Some((r, a)) = area {
-            return (r.id.clone(), Some(a.name.clone()));
-        }
-        let room = rooms.iter().filter(|r| within(&r.path)).max_by_key(|r| r.path.len());
-        (room.map(|r| r.id.clone()).unwrap_or_default(), None)
-    }
-
-    /// Makes a room for a folder Claude runs in, unless one already covers it.
-    fn ensure_folder(&mut self, cwd: &str) -> bool {
-        if cwd.is_empty() || self.p.folders.iter().any(|f| cwd == f || cwd.starts_with(&format!("{f}/"))) {
-            return false;
-        }
-        let home = dirs::home_dir().unwrap_or_default();
-        let dir = Path::new(cwd);
-        // The repo it's in, if any, so a session in a subfolder doesn't get a room of its own.
-        let root = dir.ancestors().take_while(|a| *a != home).find(|a| a.join(".git").exists()).unwrap_or(dir);
-        // A linked worktree is an area of its repo, not a room of its own.
-        let root = main_checkout(root).unwrap_or_else(|| root.to_path_buf());
-        let root = root.display().to_string();
-        let skip = root == home.display().to_string() || root == "/" || ["/tmp", "/private", "/var", "/Volumes"].iter().any(|p| root.starts_with(p));
-        if skip || self.p.folders.contains(&root) {
-            return false;
-        }
-        self.p.folders.push(root);
-        true
-    }
-
     pub fn add_folder(&mut self, path: &str) {
         if !self.p.folders.iter().any(|f| f == path) {
             self.p.folders.push(path.to_string());
@@ -653,154 +615,6 @@ impl Office {
         }
     }
 
-    fn ensure_names(&mut self) -> bool {
-        let mut changed = false;
-        let terms: Vec<(String, String)> = self
-            .live
-            .terminals
-            .iter()
-            .filter(|t| self.is_agent(t))
-            .filter_map(|t| Some((t["handle"].as_str()?.to_string(), clean_title(t["title"].as_str().unwrap_or_default()))))
-            .collect();
-        let cos = self.cos_name();
-        // The chief of staff's own session, if the office lost track of it (its terminal changed).
-        if self.cos_alive().is_none() && let Some((h, _)) = terms.iter().find(|(_, t)| t.eq_ignore_ascii_case(&cos)) {
-            self.p.names.remove(h);
-            self.p.cos_handle = Some(h.clone());
-            changed = true;
-        }
-        for (h, title) in &terms {
-            if self.p.cos_handle.as_deref() == Some(h) {
-                continue;
-            }
-            let taken = |o: &Office, n: &str| terms.iter().any(|(x, _)| x != h && o.p.names.get(x).is_some_and(|m| m == n));
-            if !self.p.names.contains_key(h) {
-                // A session we knew, back in a new terminal: same name, desk and settings.
-                let back = (!generic_title(title)).then(|| self.p.retired.iter().position(|r| &r.title == title)).flatten();
-                if let Some(r) = back.map(|i| self.p.retired.remove(i)) {
-                    if r.was_cos && self.cos_alive().is_none() {
-                        self.p.cos_handle = Some(h.clone());
-                    } else {
-                        let name = if taken(self, &r.name) { self.pick_name() } else { r.name };
-                        self.p.names.insert(h.clone(), name);
-                        if let Some(m) = r.managed {
-                            self.p.managed.insert(h.clone(), m);
-                        }
-                        if let Some(d) = r.desk {
-                            self.p.desks.insert(h.clone(), d);
-                        }
-                        if let Some(n) = r.session_name {
-                            self.p.session_names.insert(h.clone(), n);
-                        }
-                    }
-                } else {
-                    let n = self.pick_name();
-                    self.p.names.insert(h.clone(), n);
-                }
-                changed = true;
-            }
-            // Sessions the office started are titled with the agent's name; that name wins.
-            if NAMES.contains(&title.as_str()) && self.p.names.get(h) != Some(title) && !taken(self, title) {
-                self.p.names.insert(h.clone(), title.clone());
-                changed = true;
-            }
-        }
-        changed
-    }
-
-    /// Drops records for terminals that no longer exist in Orca.
-    fn prune(&mut self) -> bool {
-        if self.live.terminals.is_empty() && self.live.error.is_some() {
-            return false;
-        }
-        let live: HashSet<&str> =
-            self.live.terminals.iter().filter_map(|t| t["handle"].as_str()).collect();
-        // Agents in another terminal app keep their names for when you switch back.
-        let host = self.live.host;
-        let keep = |h: &str| host_of(h) != host || live.contains(h);
-        // Remember whoever's leaving by their session's title, in case the session comes back.
-        let now = now_ms();
-        let mut leaving: Vec<String> = self.p.names.keys().filter(|h| !keep(h)).cloned().collect();
-        if let Some(c) = self.p.cos_handle.clone().filter(|c| !keep(c)) {
-            leaving.push(c);
-        }
-        for h in leaving {
-            let Some(title) = self.p.titles.get(&h).cloned().filter(|t| !generic_title(t)) else { continue };
-            self.p.retired.retain(|r| r.title != title);
-            self.p.retired.push(Retired {
-                title,
-                name: self.p.names.get(&h).cloned().unwrap_or_default(),
-                managed: self.p.managed.get(&h).cloned(),
-                desk: self.p.desks.get(&h).copied(),
-                session_name: self.p.session_names.get(&h).cloned(),
-                was_cos: self.p.cos_handle.as_deref() == Some(h.as_str()),
-                at: now,
-            });
-        }
-        self.p.retired.retain(|r| now - r.at < 7 * 86_400_000);
-        let extra = self.p.retired.len().saturating_sub(100);
-        self.p.retired.drain(..extra);
-        self.p.titles.retain(|h, _| keep(h));
-        self.p.ignored.retain(|h| live.contains(h.as_str()));
-        let before = self.p.names.len() + self.p.managed.len();
-        self.p.names.retain(|h, _| keep(h));
-        self.p.managed.retain(|h, _| keep(h));
-        self.p.seen.retain(|h, _| keep(h));
-        self.p.session_names.retain(|h, _| keep(h));
-        self.p.desks.retain(|h, _| keep(h));
-        if let Some(c) = &self.p.cos_handle && !keep(c) {
-            self.p.cos_handle = None;
-        }
-        before != self.p.names.len() + self.p.managed.len()
-    }
-
-    /// Called after each terminal list refresh.
-    pub fn reconcile(&mut self) {
-        let listed: HashSet<String> = self.live.terminals.iter().filter_map(|t| t["handle"].as_str().map(str::to_string)).collect();
-        // A hire whose terminal never turned up within two minutes isn't coming.
-        let now = now_ms();
-        self.live.pending.retain(|p| p.handle.as_ref().is_none_or(|h| !listed.contains(h)) && now - p.since < 120_000);
-        let titles: Vec<(String, String)> = self
-            .live
-            .terminals
-            .iter()
-            .filter(|t| is_agent_terminal(t))
-            .filter_map(|t| Some((t["handle"].as_str()?.to_string(), clean_title(t["title"].as_str().unwrap_or_default()))))
-            .filter(|(_, t)| !generic_title(t))
-            .collect();
-        self.p.titles.extend(titles);
-        let a = self.prune();
-        let live: HashSet<String> = self.live.terminals.iter().filter_map(|t| t["handle"].as_str().map(str::to_string)).collect();
-        let host = self.live.host;
-        self.p.cleared_titles.retain(|h, _| host_of(h) != host || live.contains(h));
-        let b = self.ensure_names();
-        for t in &self.live.terminals {
-            let (Some(h), Some(inc)) = (t["handle"].as_str(), t["incarnationId"].as_str()) else { continue };
-            if let Some(m) = self.p.managed.get_mut(h).filter(|m| m.incarnation.is_none() && now - m.created_at < 180_000) {
-                m.incarnation = Some(inc.to_string());
-            }
-        }
-        // Sessions that were already running when we first saw them start out read, so the
-        // "waiting on you" list only fills with things that happen while the office is open.
-        let fresh: Vec<(String, i64)> = self
-            .live
-            .terminals
-            .iter()
-            .filter(|t| self.is_agent(t))
-            .filter_map(|t| {
-                let h = t["handle"].as_str()?.to_string();
-                // No status yet counts as "now", so a late-loading status can't make it look new.
-                (self.p.seen.get(&h).copied().unwrap_or(0) == 0 && !self.p.managed.contains_key(&h))
-                    .then(|| (h, self.pane_status(t).map(|s| s.updated_at).unwrap_or_else(now_ms)))
-            })
-            .collect();
-        let c = !fresh.is_empty();
-        self.p.seen.extend(fresh);
-        if a || b || c {
-            self.save();
-        }
-    }
-
     /// Orca's status for the pane, unless our hook heard something clearly later that Orca missed.
     fn pane_status(&self, t: &Value) -> Option<&PaneStatus> {
         let key = format!(
@@ -815,148 +629,6 @@ impl Office {
             (Some(o), Some(m)) => Some(if m.updated_at > o.updated_at + 1500 { m } else { o }),
             (o, m) => o.or(m),
         }
-    }
-
-    /// Re-reads our hook's files and works out each agent's status from them.
-    pub fn refresh_hooks(&mut self) {
-        self.live.hooks.refresh();
-        let mut newest: HashMap<String, Session> = HashMap::new();
-        for s in self.live.hooks.sessions() {
-            let key = match (&s.orca, &s.surface, &s.pty) {
-                (Some(h), _, _) => h.clone(),
-                (None, Some(surface), _) => format!("cmux:{surface}"),
-                (None, None, Some(pty)) => pty.clone(),
-                _ => continue,
-            };
-            if newest.get(&key).is_none_or(|o| s.at_ms >= o.at_ms) {
-                newest.insert(key, s.clone());
-            }
-        }
-        let now = now_ms();
-        let mut out = HashMap::new();
-        let mut read = HashSet::new();
-        for (key, s) in newest.into_iter().filter(|(_, s)| !s.ended()) {
-            let mut st = s.status();
-            if let Some(path) = st.transcript_path.clone().map(PathBuf::from) {
-                let d = self.digest(&path, now);
-                read.insert(path);
-                if st.prompt.is_none() {
-                    st.prompt = d.prompt;
-                }
-                // Esc doesn't send a stop event, but it does leave a note in the transcript.
-                if st.state == "working" && d.interrupted {
-                    st.state = "idle".into();
-                    st.tool_name = None;
-                    st.tool_input = None;
-                }
-            }
-            out.insert(key, st);
-        }
-        self.live.digests.retain(|p, _| read.contains(p));
-        self.live.hook_status = out;
-    }
-
-    /// What a transcript says now, re-read at most every 1.5s and only when it has grown.
-    fn digest(&mut self, path: &Path, now: i64) -> transcript::Latest {
-        let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-        if let Some((l, at, d)) = self.live.digests.get(path) && (*l == len || now - at < 1500) {
-            return d.clone();
-        }
-        let d = transcript::read_last(path, 256_000).map(|raw| transcript::latest(&raw)).unwrap_or_default();
-        self.live.digests.insert(path.to_path_buf(), (len, now, d.clone()));
-        d
-    }
-
-    /// With cmux, the agents are the Claude sessions our hook has heard from in cmux terminals.
-    pub fn sync_cmux(&mut self) {
-        let mut newest: HashMap<String, Session> = HashMap::new();
-        for s in self.live.hooks.sessions().filter(|s| s.orca.is_none()) {
-            let Some(surface) = &s.surface else { continue };
-            if newest.get(surface).is_none_or(|o| s.at_ms >= o.at_ms) {
-                newest.insert(surface.clone(), s.clone());
-            }
-        }
-        let sessions: Vec<Session> = newest.into_values().filter(|s| !s.ended()).collect();
-        let cos = self.p.cos_handle.clone().unwrap_or_default();
-        let mut added = false;
-        for s in &sessions {
-            if cos != format!("cmux:{}", s.surface.as_deref().unwrap_or_default()) {
-                added |= self.ensure_folder(&s.cwd);
-            }
-        }
-        if added {
-            self.save();
-        }
-        let rooms = self.folder_rooms();
-        self.live.terminals = sessions
-            .iter()
-            .map(|s| {
-                let (room, area) = Self::folder_place(&rooms, &s.cwd);
-                json!({
-                    "handle": format!("cmux:{}", s.surface.as_deref().unwrap_or_default()),
-                    "agentIdentity": "claude",
-                    "worktreeId": room,
-                    "title": "",
-                    "lastOutputAt": s.at_ms,
-                    "workspace": s.workspace,
-                    "cwd": s.cwd,
-                    "area": area,
-                })
-            })
-            .collect();
-    }
-
-    /// With the office's own terminals, the agents are the Claude sessions running in them.
-    pub fn sync_builtin(&mut self) {
-        let terms = crate::pty::list();
-        let mut newest: HashMap<String, Session> = HashMap::new();
-        for s in self.live.hooks.sessions() {
-            let Some(id) = &s.pty else { continue };
-            if newest.get(id).is_none_or(|o| s.at_ms >= o.at_ms) {
-                newest.insert(id.clone(), s.clone());
-            }
-        }
-        // A session moves on after /clear; the next launch resumes the one it's on now.
-        let mut moved = false;
-        for (id, s) in newest.iter().filter(|(_, s)| !s.ended()) {
-            if let Some(m) = self.p.managed.get_mut(id).filter(|m| m.session_id != s.session_id) {
-                m.session_id = s.session_id.clone();
-                moved = true;
-            }
-        }
-        if moved {
-            self.save();
-        }
-        // Claude stuck on a screen only you can answer: the agent asks for you until it's past it.
-        let now = now_ms();
-        let was = std::mem::take(&mut self.live.blocked);
-        for t in terms.iter().filter(|t| !t.utility && t.exit.is_none()) {
-            if let Some(why) = crate::pty::waiting_on_you(&crate::pty::screen(&t.id)) {
-                let since = was.get(&t.id).map(|(_, at)| *at).unwrap_or(now);
-                self.live.blocked.insert(t.id.clone(), (why.to_string(), since));
-            }
-        }
-        // A sign-in that failed stays on screen to be read, and doesn't count as signed in.
-        for t in terms.iter().filter(|t| t.utility && t.exit.is_some_and(|c| c != 0)) {
-            self.live.signins.remove(&t.id);
-        }
-        let rooms = self.folder_rooms();
-        self.live.terminals = terms
-            .iter()
-            .map(|t| {
-                let (room, area) = Self::folder_place(&rooms, &t.cwd);
-                json!({
-                    "handle": t.id,
-                    "agentIdentity": if t.utility { "utility" } else { "claude" },
-                    "worktreeId": room,
-                    "title": t.title,
-                    "lastOutputAt": t.last_output,
-                    "cwd": t.cwd,
-                    "area": area,
-                    "connected": t.exit.is_none(),
-                })
-            })
-            .collect();
     }
 
     /// The folder an agent's session runs in, which Claude files its transcript under.
@@ -984,20 +656,6 @@ impl Office {
             .and_then(|t| t["workspace"].as_str())
             .map(str::to_string)
             .or_else(|| self.p.managed.get(id).and_then(|m| m.workspace.clone()))
-    }
-
-    /// Automatic: Orca when it's running, then cmux, then the office's own terminals. While
-    /// agents are running in the office's own terminals, it stays on them.
-    pub fn pick_host(&mut self) {
-        self.live.host = match self.p.host.as_str() {
-            "cmux" => Host::Cmux,
-            "orca" => Host::Orca,
-            "builtin" => Host::Builtin,
-            _ if crate::pty::list().iter().any(|t| !t.utility) => Host::Builtin,
-            _ if self.live.orca_up => Host::Orca,
-            _ if self.live.cmux_up => Host::Cmux,
-            _ => Host::Builtin,
-        };
     }
 
     pub fn agents(&self) -> Vec<AgentView> {
@@ -1144,6 +802,10 @@ impl Office {
         out
     }
 
+    pub fn agent(&self, id: &str) -> Option<AgentView> {
+        self.agents().into_iter().find(|a| a.id == id)
+    }
+
     /// A Claude terminal that's an agent, not one the office opened to sign in to a server.
     fn is_agent(&self, t: &Value) -> bool {
         let h = t["handle"].as_str().unwrap_or_default();
@@ -1153,122 +815,26 @@ impl Office {
             && !self.p.ignored.iter().any(|x| x == h)
     }
 
-    /// Works out every MCP server's state across the agents, reading only new transcript lines.
-    pub fn refresh_mcp(&mut self) {
-        let agents: Vec<(String, String, String, PathBuf)> = self
-            .agents()
-            .into_iter()
-            .filter(|a| a.role == "worker")
-            .filter_map(|a| a.transcript.map(|t| (a.id, a.name, a.room_id, t)))
-            .collect();
-        let mut views = vec![];
-        let mut trouble = HashMap::new();
-        let mut work = HashMap::new();
-        for (id, name, room, path) in &agents {
-            if let Some(s) = self.live.mcp.read(path) {
-                work.insert(id.clone(), s.tool_calls);
-                let slugs: HashSet<String> = s.needs_sign_in.iter().chain(&s.failed).chain(s.last_error.keys()).cloned().collect();
-                trouble.insert(id.clone(), slugs);
-                views.push((name.clone(), s.clone(), room.clone()));
-            }
-        }
-        self.live.mcp.keep(&agents.iter().map(|(_, _, _, p)| p.clone()).collect());
-        let refs: Vec<(String, &crate::mcp::SessionMcp, String)> = views.iter().map(|(n, s, r)| (n.clone(), s, r.clone())).collect();
-        self.live.mcp_servers = crate::mcp::summarise(&self.live.mcp_known, &refs);
-        self.live.work = work;
-        // `/mcp reconnect` takes the server's name, not the slug in its tool names.
-        let names: HashMap<String, String> = self.live.mcp_servers.iter().map(|s| (crate::mcp::slug(&s.name), s.name.clone())).collect();
-        self.live.mcp_trouble = trouble
-            .into_iter()
-            .map(|(id, slugs)| (id, slugs.iter().filter_map(|sl| names.get(sl).cloned()).collect()))
-            .collect();
-    }
-
-    /// Re-reads running subagents and open questions, only for transcripts that have grown.
-    pub fn refresh_helpers(&mut self) {
-        let workers: Vec<(String, PathBuf)> = self
-            .agents()
-            .into_iter()
-            .filter(|a| a.role == "worker")
-            .filter_map(|a| a.transcript.map(|t| (a.id, t)))
-            .collect();
-        let ids: HashSet<&String> = workers.iter().map(|(id, _)| id).collect();
-        self.live.helpers.retain(|id, _| ids.contains(id));
-        self.live.prompts.retain(|id, _| ids.contains(id));
-        self.live.subagents.keep(&workers.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>());
-        self.live.asks.retain(|id, _| ids.contains(id));
-        self.live.interrupted.retain(|id| ids.contains(id));
-        for (id, path) in workers {
-            let Ok(len) = std::fs::metadata(&path).map(|m| m.len()) else { continue };
-            if self.live.helpers.get(&id).is_some_and(|(l, _, _)| *l == len) {
-                continue;
-            }
-            let changed = std::fs::metadata(&path)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as i64)
-                .unwrap_or_else(now_ms);
-            let raw = transcript::read_last(&path, 400_000).unwrap_or_default();
-            match transcript::open_question(&raw) {
-                Some(qs) => self.live.asks.insert(id.clone(), qs),
-                None => self.live.asks.remove(&id),
-            };
-            let latest = transcript::latest(&raw);
-            if latest.interrupted {
-                self.live.interrupted.insert(id.clone());
-            } else {
-                self.live.interrupted.remove(&id);
-            }
-            // A long run of tool output can push your last message out of the tail; look further back once.
-            let prompt = latest.prompt.or_else(|| {
-                (!self.live.prompts.contains_key(&id))
-                    .then(|| transcript::read_work(&path, 1).ok())
-                    .flatten()
-                    .and_then(|ev| ev.into_iter().rev().find_map(|e| match e {
-                        transcript::WorkEvent::Prompt { text, .. } => Some(text),
-                        _ => None,
-                    }))
-            });
-            if let Some(p) = prompt {
-                self.live.prompts.insert(id.clone(), p);
-            }
-            let running = match self.live.subagents.list(&path, &raw) {
-                Some(all) => all.into_iter().filter(|h| h.running).collect(),
-                None => transcript::running_helpers(&raw),
-            };
-            self.live.helpers.insert(id, (len, running, changed));
-        }
-    }
-
-    /// Remembers when each agent's state or message last really changed.
-    pub fn refresh_stable(&mut self) {
-        let now: Vec<(String, u64, i64)> = self.agents().into_iter().map(|a| (a.id.clone(), signature(&a.state, a.brief.as_ref()), a.updated_at)).collect();
-        let ids: HashSet<&String> = now.iter().map(|(id, _, _)| id).collect();
-        self.live.stable.retain(|id, _| ids.contains(id));
-        for (id, sig, at) in now {
-            if self.live.stable.get(&id).is_none_or(|(s, _)| *s != sig) {
-                self.live.stable.insert(id, (sig, at));
-            }
-        }
-    }
-
     pub fn snapshot(&self) -> Snapshot {
         let mut requests: Vec<CosRequest> =
             self.p.requests.iter().filter(|r| !r.dismissed).cloned().collect();
         requests.reverse();
         requests.truncate(12);
+        let agents = self.agents();
+        let open: HashSet<String> = agents.iter().filter_map(AgentView::session_id).collect();
+        let mut saved: Vec<SavedSession> = self.p.saved.iter().cloned().map(|mut s| { s.open = open.contains(&s.id); s }).collect();
+        saved.sort_by_key(|s| -s.saved_at);
         Snapshot {
             connected: match self.live.host {
                 Host::Cmux => self.live.cmux_up,
                 Host::Builtin => self.live.claude.is_some(),
                 // A failed action ("Couldn't add an agent") is shown as a chip; only a failed poll means Orca is away.
-                Host::Orca => self.live.error.as_deref().is_none_or(crate::sticky),
+                Host::Orca => self.live.error.as_deref().is_none_or(sticky),
             },
             error: self.live.error.clone(),
             rooms: self.rooms(),
             hidden_rooms: self.hidden_rooms(),
-            agents: self.agents(),
+            agents,
             requests,
             cos_name: self.cos_name(),
             ask_cos_name: self.p.ask_cos_name,
@@ -1279,17 +845,7 @@ impl Office {
             briefing: self.p.briefing.clone(),
             briefing_busy: self.p.briefing_pending,
             earlier_screens: crate::screens::earlier(&self.data_dir, &self.p.names.values().map(String::as_str).collect::<Vec<_>>()),
-            saved: {
-                let open: HashSet<String> = self
-                    .agents()
-                    .into_iter()
-                    .filter_map(|a| a.transcript.and_then(|p| p.file_stem().and_then(|s| s.to_str()).map(str::to_string)))
-                    .collect();
-                let mut list: Vec<SavedSession> =
-                    self.p.saved.iter().cloned().map(|mut s| { s.open = open.contains(&s.id); s }).collect();
-                list.sort_by_key(|s| -s.saved_at);
-                list
-            },
+            saved,
             setup: Setup {
                 host: match self.live.host {
                     Host::Cmux => "cmux",
@@ -1307,21 +863,6 @@ impl Office {
                 elsewhere: self.hidden_builtin().into_iter().map(|(_, name)| name).collect(),
             },
         }
-    }
-
-    /// A chief of staff the office didn't start, or one Orca relaunched on its own: it has
-    /// all of Claude's tools and none of its instructions, so it would do the work itself.
-    pub fn untrusted_cos(&self) -> Option<String> {
-        let h = self.cos_alive()?;
-        if self.live.pending.iter().any(|p| p.handle.as_deref() == Some(h.as_str())) {
-            return None;
-        }
-        let Some(t) = self.live.terminals.iter().find(|t| t["handle"] == h.as_str()) else { return None };
-        let started_here = self.p.managed.get(&h).filter(|m| m.role == "cos");
-        let relaunched = started_here
-            .and_then(|m| m.incarnation.as_deref().zip(t["incarnationId"].as_str()))
-            .is_some_and(|(was, now)| was != now);
-        (started_here.is_none() || relaunched).then_some(h)
     }
 
     /// Agents running in the office's own terminals while it shows another app, by id and name.
@@ -1342,197 +883,6 @@ impl Office {
             })
             .collect()
     }
-
-    pub fn cos_alive(&self) -> Option<String> {
-        let h = self.p.cos_handle.clone()?;
-        let listed = self.live.terminals.iter().any(|t| t["handle"] == h.as_str());
-        // A cmux session only shows up once it has started, so count one that's on its way.
-        let arriving = self.live.pending.iter().any(|p| p.handle.as_deref() == Some(h.as_str()));
-        (listed || arriving).then_some(h)
-    }
-
-    // ---- chief of staff ----------------------------------------------------------------------
-
-    pub fn request_mut(&mut self, id: &str) -> Option<&mut CosRequest> {
-        self.p.requests.iter_mut().find(|r| r.id == id)
-    }
-
-    pub fn cos_message(&self, request_id: &str) -> String {
-        let Some(req) = self.p.requests.iter().find(|r| r.id == request_id) else {
-            return String::new();
-        };
-        let agents = self.agents();
-        let mut s = format!("Request {}:\n\"\"\"\n{}\n\"\"\"\n", req.id, req.text.trim());
-        if !req.files.is_empty() {
-            s += &format!("Attached files (Agent Office hands them to whoever takes it): {}\n", file_names(&req.files));
-        }
-        s += "\nRooms:\n";
-        for room in self.rooms() {
-            let d = self.live.descriptions.get(&room.id).cloned().unwrap_or_default();
-            s += &format!("- {} ({}): {}\n", room.name, room.path, if d.is_empty() { "no description" } else { &d });
-            if !room.areas.is_empty() {
-                let names: Vec<&str> = room.areas.iter().map(|a| a.name.as_str()).collect();
-                s += &format!("  areas: {}\n", names.join(", "));
-            }
-        }
-        s += "\nAgents:\n";
-        let workers: Vec<&AgentView> = agents.iter().filter(|a| a.role == "worker").collect();
-        if workers.is_empty() {
-            s += "- none yet\n";
-        }
-        let rooms = self.rooms();
-        for a in workers {
-            let room = rooms.iter().find(|r| r.id == a.room_id).map(|r| r.name.as_str()).unwrap_or("?");
-            let topic = a.brief.as_ref().map(|b| b.headline.clone()).filter(|h| !h.is_empty()).unwrap_or(a.title.clone());
-            let area = a.area.as_ref().map(|x| format!(" ({x})")).unwrap_or_default();
-            s += &format!("- {}{} in {}: {} — {}\n", a.name, area, room, a.state, clip(&topic, 90));
-        }
-        s
-    }
-
-    /// Everything the chief of staff needs for a rundown, as plain lines, plus a key that only
-    /// changes when something worth reporting does, and how many things need you.
-    pub fn rundown(&self) -> (String, String, usize) {
-        let rooms = self.rooms();
-        let room_name = |id: &str| rooms.iter().find(|r| r.id == id).map(|r| r.name.clone()).unwrap_or_default();
-        let mut key = String::new();
-        let mut attention = 0;
-        let mut s = String::from("Agents:\n");
-        for a in self.agents().iter().filter(|a| a.role == "worker" && a.state != "starting") {
-            let place = match &a.area {
-                Some(area) => format!("{}, {area}", room_name(&a.room_id)),
-                None => room_name(&a.room_id),
-            };
-            let on = if a.task.is_empty() { String::new() } else { format!(" on \"{}\"", clip(&a.task, 60)) };
-            let headline = a.brief.as_ref().map(|b| b.headline.clone()).unwrap_or_default();
-            let status = match a.state.as_str() {
-                "needs_you" => {
-                    attention += 1;
-                    let mut l = format!("needs you: {headline}");
-                    if let Some(qs) = &a.ask {
-                        for q in qs.iter().take(3) {
-                            let opts: Vec<&str> = q.options.iter().map(|o| o.label.as_str()).collect();
-                            l += &format!(" | Q: {} [{}]", clip(&q.question, 140), opts.join(" / "));
-                        }
-                    } else if let Some(b) = &a.brief {
-                        for q in b.questions.iter().take(3) {
-                            l += &format!(" | Q: {}", clip(&q.q, 140));
-                            if !q.options.is_empty() {
-                                l += &format!(" [{}]", q.options.join(" / "));
-                            }
-                        }
-                    }
-                    l
-                }
-                "waiting" => {
-                    attention += 1;
-                    format!("waiting for permission: {headline} {}", a.brief.as_ref().map(|b| b.points.join(" ")).unwrap_or_default())
-                }
-                "done" if a.unread => {
-                    attention += 1;
-                    format!("finished, not read yet: {headline}")
-                }
-                "done" => format!("finished, already read: {headline}"),
-                "working" => format!("working{}", a.activity.as_ref().map(|x| format!(": {x}")).unwrap_or_default()),
-                _ => "free".into(),
-            };
-            let helpers = if a.helpers.is_empty() { String::new() } else { format!(" ({} helpers running)", a.helpers.len()) };
-            s += &format!("- {} ({place}){on}: {}{helpers}\n", a.name, clip(status.trim(), 600));
-            // Working agents change every second; only what they'd be reported for counts.
-            let at = if matches!(a.state.as_str(), "needs_you" | "waiting" | "done") { a.updated_at } else { 0 };
-            key += &format!("{}:{}:{}:{at}|", a.id, a.state, a.unread);
-        }
-        // Only servers that fail when used. One nobody has signed in to is left out: an agent
-        // that needs it says so, and the Connections panel lists them.
-        let failing: Vec<&crate::mcp::Server> = self.live.mcp_servers.iter().filter(|m| matches!(m.status.as_str(), "failed" | "error")).collect();
-        if !failing.is_empty() {
-            s += "\nConnections (MCP servers) failing when agents use them:\n";
-            for m in failing {
-                attention += 1;
-                let who = if m.waiting.is_empty() { String::new() } else { format!(" (hit by {})", m.waiting.join(", ")) };
-                s += &format!("- {}: {}{who}\n", m.name, m.detail.clone().unwrap_or_else(|| "couldn't connect".into()));
-                key += &format!("mcp:{}:{}|", m.name, m.status);
-            }
-        }
-        (key, s, attention)
-    }
-
-    /// Reads the chief of staff's latest reply and turns any `route` blocks into state changes.
-    pub fn take_cos_reply(&mut self) -> Vec<Action> {
-        let mut actions = vec![];
-        let Some(h) = self.cos_alive() else { return actions };
-        let Some(t) = self.live.terminals.iter().find(|t| t["handle"] == h.as_str()) else { return actions };
-        let Some(st) = self.pane_status(t).cloned() else { return actions };
-        if st.state != "done" || st.updated_at <= self.p.cos_processed_at {
-            return actions;
-        }
-        let Some(msg) = st.last_message.clone() else { return actions };
-        self.p.cos_processed_at = st.updated_at;
-
-        let briefings: Vec<Briefing> = brief::all_fenced(&msg, "briefing").iter().filter_map(|b| serde_json::from_str(b).ok()).collect();
-        if let Some(mut b) = briefings.into_iter().last() {
-            b.at = now_ms();
-            b.items.truncate(6);
-            self.p.briefing = Some(b);
-            self.p.briefing_pending = false;
-            if brief::fenced(&msg, "route").is_none() {
-                self.save();
-                return actions;
-            }
-        }
-
-        let routes: Vec<Route> = brief::all_fenced(&msg, "route")
-            .iter()
-            .filter_map(|b| serde_json::from_str(b).ok())
-            .collect();
-        let mut handled = false;
-        for r in routes {
-            let Some(req) = self.request_mut(&r.reference) else { continue };
-            if req.state != "sent" {
-                continue;
-            }
-            handled = true;
-            match r.action.as_str() {
-                "dispatch" => {
-                    req.state = "routing".into();
-                    actions.push(Action::Dispatch {
-                        request: r.reference.clone(),
-                        room: r.room,
-                        area: r.area,
-                        agent: r.agent,
-                        task: if r.task.trim().is_empty() { req.text.clone() } else { r.task },
-                    });
-                }
-                "ask" => {
-                    req.state = "asking".into();
-                    req.question = Some(r.question);
-                    req.options = r.options;
-                }
-                _ => {
-                    req.state = "replied".into();
-                    req.result = Some(if r.text.is_empty() { clip(&msg, 300) } else { r.text });
-                }
-            }
-        }
-        if !handled && self.p.briefing_pending && !self.p.requests.iter().any(|r| r.state == "sent") {
-            // A rundown that came back without its block; don't leave it hanging.
-            self.p.briefing_pending = false;
-        } else if !handled {
-            // No usable block: show what the chief of staff said on the oldest waiting request.
-            let sent_before = st.updated_at;
-            if let Some(req) = self
-                .p
-                .requests
-                .iter_mut()
-                .find(|r| r.state == "sent" && r.sent_at <= sent_before)
-            {
-                req.state = "replied".into();
-                req.result = Some(clip(&brief::strip_fenced(&msg, "route"), 300));
-            }
-        }
-        self.save();
-        actions
-    }
 }
 
 fn signature(state: &str, brief: Option<&Brief>) -> u64 {
@@ -1545,6 +895,11 @@ fn signature(state: &str, brief: Option<&Brief>) -> u64 {
         b.body.hash(&mut h);
     }
     h.finish()
+}
+
+/// Errors about something you did stay up; connection errors clear once things recover.
+pub fn sticky(e: &str) -> bool {
+    ["Couldn't add", "Couldn't restart", "Couldn't bring"].iter().any(|p| e.starts_with(p))
 }
 
 /// Titles that say nothing about which session it is.
@@ -1740,6 +1095,11 @@ pub fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// Arguments for a shell command line, each quoted.
+pub fn sh_words(args: &[String]) -> String {
+    args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1791,40 +1151,16 @@ mod tests {
     }
 
     #[test]
-    fn only_a_chief_of_staff_the_office_started_is_trusted() {
-        let dir = std::env::temp_dir().join(format!("ao-office-{}", uuid::Uuid::new_v4()));
-        let mut o = Office::load(dir.clone());
-        let term = |h: &str, inc: &str| serde_json::json!({ "handle": h, "title": "✳ Raggy", "agentIdentity": "claude", "connected": true, "incarnationId": inc });
-        // A Raggy found by its title, which the office never started.
-        o.live.terminals = vec![term("t1", "i1")];
-        o.reconcile();
-        assert_eq!(o.untrusted_cos().as_deref(), Some("t1"));
-        // One the office started is fine, until Orca relaunches its process.
-        o.p.managed.insert("t1".into(), Managed { role: "cos".into(), created_at: now_ms(), ..Default::default() });
-        o.reconcile();
-        assert_eq!(o.untrusted_cos(), None);
-        o.live.terminals = vec![term("t1", "i2")];
-        o.reconcile();
-        assert_eq!(o.untrusted_cos().as_deref(), Some("t1"));
-        std::fs::remove_dir_all(dir).ok();
-    }
-
-    #[test]
-    fn reads_a_rundown() {
-        let b: Briefing = serde_json::from_str(
-            r#"{"ref":"b3","summary":"Two things need you","items":[{"kind":"unblock","text":"team-tools is failing for Edie and Theo","agents":["Edie","Theo"],"action":{"type":"mcp","server":"team-tools"}},{"kind":"review","text":"Pax finished the build"}]}"#,
-        )
-        .unwrap();
-        assert_eq!(b.items[0].action.as_ref().unwrap().kind, "mcp");
-        assert_eq!(b.items[0].agents, ["Edie", "Theo"]);
-        assert!(b.items[1].action.is_none());
-    }
-
-    #[test]
     fn cleans_status_glyphs() {
         assert_eq!(clean_title("✳ ENG-396 Sync"), "ENG-396 Sync");
         assert_eq!(clean_title("◐ Outbound"), "Outbound");
         assert_eq!(clean_title("Plain title"), "Plain title");
+    }
+
+    #[test]
+    fn files_follow_the_message() {
+        assert_eq!(with_files(" Fix it ", &[]), "Fix it");
+        assert_eq!(with_files("Fix it", &["/a/b.md".into()]), "Fix it\n\n[Attached file: /a/b.md]");
     }
 
     #[test]
