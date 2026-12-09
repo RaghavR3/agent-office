@@ -305,10 +305,8 @@ mod live_check {
         let mut reader = super::Reader::default();
         let mut views = vec![];
         for (k, e) in v["entries"].as_object().unwrap() {
-            if let Some(p) = e["providerSession"]["transcriptPath"].as_str() {
-                if let Some(s) = reader.read(std::path::Path::new(p)) {
-                    views.push((k[k.len() - 6..].to_string(), s.clone()));
-                }
+            if let Some(p) = e["providerSession"]["transcriptPath"].as_str() && let Some(s) = reader.read(std::path::Path::new(p)) {
+                views.push((k[k.len() - 6..].to_string(), s.clone()));
             }
         }
         let refs: Vec<(String, &super::SessionMcp, String)> = views.iter().map(|(n, s)| (n.clone(), s, String::new())).collect();

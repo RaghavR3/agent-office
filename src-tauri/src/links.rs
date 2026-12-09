@@ -157,11 +157,9 @@ fn parse_links(raw: &str) -> Links {
             Some("assistant") => {
                 let final_turn = d["message"]["stop_reason"] == "end_turn";
                 for text in text_of(&d["message"]["content"]) {
-                    if let Some(body) = crate::brief::fenced(&text, "brief") {
-                        if let Ok(b) = serde_json::from_str::<crate::brief::Brief>(&body) {
-                            for l in &b.links {
-                                add(&l.url, Some(&l.label), 100, false);
-                            }
+                    if let Some(body) = crate::brief::fenced(&text, "brief") && let Ok(b) = serde_json::from_str::<crate::brief::Brief>(&body) {
+                        for l in &b.links {
+                            add(&l.url, Some(&l.label), 100, false);
                         }
                     }
                     let base = if final_turn { 50 } else { 10 };

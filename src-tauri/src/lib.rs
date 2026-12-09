@@ -820,10 +820,8 @@ async fn brief_now(sh: State<'_, Shared>) -> Res<()> {
 #[tauri::command]
 async fn dismiss_brief_item(sh: State<'_, Shared>, index: usize) -> Res<()> {
     let mut o = sh.office.lock().await;
-    if let Some(b) = o.p.briefing.as_mut() {
-        if index < b.items.len() {
-            b.items.remove(index);
-        }
+    if let Some(b) = o.p.briefing.as_mut() && index < b.items.len() {
+        b.items.remove(index);
     }
     o.save();
     drop(o);
@@ -1766,7 +1764,7 @@ async fn poll(app: AppHandle, sh: Shared) {
     let mut notifier = Notifier { agents: HashMap::new(), told: HashMap::new(), asks: HashSet::new(), primed: false };
     loop {
         // Every few seconds: is cmux there and letting us in, and is our hook installed?
-        if tick % 10 == 0 {
+        if tick.is_multiple_of(10) {
             let pw = sh.office.lock().await.p.cmux_password.clone();
             let cmux_up = cmux::socket_path().is_some();
             let access = if cmux_up { cmux::ping(&pw).await.err().map(|e| e.to_string()) } else { None };
@@ -1779,7 +1777,7 @@ async fn poll(app: AppHandle, sh: Shared) {
             o.live.claude = pty::find_claude(&o.p.claude_path);
             o.pick_host();
         }
-        if tick % 60 == 0 || sh.force_structure.swap(false, Ordering::Relaxed) {
+        if tick.is_multiple_of(60) || sh.force_structure.swap(false, Ordering::Relaxed) {
             let (repos, worktrees, folders) =
                 tokio::join!(orca::list_repos(), orca::list_worktrees(), orca::list_folders());
             let mut o = sh.office.lock().await;
@@ -1826,7 +1824,7 @@ async fn poll(app: AppHandle, sh: Shared) {
         }
         sh.office.lock().await.refresh_hooks();
         let host = sh.office.lock().await.live.host;
-        if host == Host::Orca && (tick % 3 == 0 || sh.force_terminals.swap(false, Ordering::Relaxed)) {
+        if host == Host::Orca && (tick.is_multiple_of(3) || sh.force_terminals.swap(false, Ordering::Relaxed)) {
             let terms = orca::list_terminals().await;
             let mut o = sh.office.lock().await;
             match terms {
@@ -1957,11 +1955,9 @@ async fn poll(app: AppHandle, sh: Shared) {
             tauri::async_runtime::spawn(run_action(sh.clone(), a));
         }
         notifier.check(&app, &snap);
-        if let Ok(json) = serde_json::to_string(&snap) {
-            if json != last {
-                let _ = app.emit("snapshot", &snap);
-                last = json;
-            }
+        if let Ok(json) = serde_json::to_string(&snap) && json != last {
+            let _ = app.emit("snapshot", &snap);
+            last = json;
         }
 
         tokio::select! {

@@ -417,10 +417,8 @@ impl Office {
     pub fn save(&self) {
         let _ = std::fs::create_dir_all(&self.data_dir);
         let tmp = self.data_dir.join("office.json.tmp");
-        if let Ok(s) = serde_json::to_string_pretty(&self.p) {
-            if std::fs::write(&tmp, s).is_ok() {
-                let _ = std::fs::rename(tmp, self.data_dir.join("office.json"));
-            }
+        if let Ok(s) = serde_json::to_string_pretty(&self.p) && std::fs::write(&tmp, s).is_ok() {
+            let _ = std::fs::rename(tmp, self.data_dir.join("office.json"));
         }
     }
 
@@ -632,10 +630,7 @@ impl Office {
 
     pub fn refresh_descriptions(&mut self) {
         for room in self.rooms() {
-            if !self.live.descriptions.contains_key(&room.id) {
-                let d = describe_folder(Path::new(&room.path));
-                self.live.descriptions.insert(room.id, d);
-            }
+            self.live.descriptions.entry(room.id).or_insert_with(|| describe_folder(Path::new(&room.path)));
         }
     }
 
@@ -669,12 +664,10 @@ impl Office {
             .collect();
         let cos = self.cos_name();
         // The chief of staff's own session, if the office lost track of it (its terminal changed).
-        if self.cos_alive().is_none() {
-            if let Some((h, _)) = terms.iter().find(|(_, t)| t.eq_ignore_ascii_case(&cos)) {
-                self.p.names.remove(h);
-                self.p.cos_handle = Some(h.clone());
-                changed = true;
-            }
+        if self.cos_alive().is_none() && let Some((h, _)) = terms.iter().find(|(_, t)| t.eq_ignore_ascii_case(&cos)) {
+            self.p.names.remove(h);
+            self.p.cos_handle = Some(h.clone());
+            changed = true;
         }
         for (h, title) in &terms {
             if self.p.cos_handle.as_deref() == Some(h) {
@@ -755,10 +748,8 @@ impl Office {
         self.p.seen.retain(|h, _| keep(h));
         self.p.session_names.retain(|h, _| keep(h));
         self.p.desks.retain(|h, _| keep(h));
-        if let Some(c) = &self.p.cos_handle {
-            if !keep(c) {
-                self.p.cos_handle = None;
-            }
+        if let Some(c) = &self.p.cos_handle && !keep(c) {
+            self.p.cos_handle = None;
         }
         before != self.p.names.len() + self.p.managed.len()
     }
@@ -868,10 +859,8 @@ impl Office {
     /// What a transcript says now, re-read at most every 1.5s and only when it has grown.
     fn digest(&mut self, path: &Path, now: i64) -> transcript::Latest {
         let len = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-        if let Some((l, at, d)) = self.live.digests.get(path) {
-            if *l == len || now - at < 1500 {
-                return d.clone();
-            }
+        if let Some((l, at, d)) = self.live.digests.get(path) && (*l == len || now - at < 1500) {
+            return d.clone();
         }
         let d = transcript::read_last(path, 256_000).map(|raw| transcript::latest(&raw)).unwrap_or_default();
         self.live.digests.insert(path.to_path_buf(), (len, now, d.clone()));
@@ -1274,7 +1263,7 @@ impl Office {
                 Host::Cmux => self.live.cmux_up,
                 Host::Builtin => self.live.claude.is_some(),
                 // A failed action ("Couldn't add an agent") is shown as a chip; only a failed poll means Orca is away.
-                Host::Orca => self.live.error.as_deref().map_or(true, crate::sticky),
+                Host::Orca => self.live.error.as_deref().is_none_or(crate::sticky),
             },
             error: self.live.error.clone(),
             rooms: self.rooms(),

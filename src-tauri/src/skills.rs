@@ -31,23 +31,21 @@ fn read_meta(text: &str) -> (Option<String>, Option<String>, String) {
     let mut name = None;
     let mut description = None;
     let mut body = text;
-    if let Some(rest) = text.strip_prefix("---") {
-        if let Some(end) = rest.find("\n---") {
-            let front = &rest[..end];
-            body = &rest[end + 4..];
-            let lines: Vec<&str> = front.lines().collect();
-            for (i, line) in lines.iter().enumerate() {
-                let Some((k, v)) = line.split_once(':') else { continue };
-                let mut v = v.trim().trim_matches(['"', '\'']).to_string();
-                // A folded description continues on the indented lines below.
-                if v == ">" || v == "|" || v == ">-" || v == "|-" {
-                    v = lines[i + 1..].iter().take_while(|l| l.starts_with(' ')).map(|l| l.trim()).collect::<Vec<_>>().join(" ");
-                }
-                match k.trim() {
-                    "name" if !v.is_empty() => name = Some(v),
-                    "description" if !v.is_empty() => description = Some(v),
-                    _ => {}
-                }
+    if let Some(rest) = text.strip_prefix("---") && let Some(end) = rest.find("\n---") {
+        let front = &rest[..end];
+        body = &rest[end + 4..];
+        let lines: Vec<&str> = front.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            let Some((k, v)) = line.split_once(':') else { continue };
+            let mut v = v.trim().trim_matches(['"', '\'']).to_string();
+            // A folded description continues on the indented lines below.
+            if v == ">" || v == "|" || v == ">-" || v == "|-" {
+                v = lines[i + 1..].iter().take_while(|l| l.starts_with(' ')).map(|l| l.trim()).collect::<Vec<_>>().join(" ");
+            }
+            match k.trim() {
+                "name" if !v.is_empty() => name = Some(v),
+                "description" if !v.is_empty() => description = Some(v),
+                _ => {}
             }
         }
     }
@@ -104,10 +102,8 @@ fn commands_in(dir: &Path, prefix: &str, source: &str, out: &mut Vec<Skill>) {
 /// Folders a project's own skills can live in: the folder itself and the repo it's in.
 fn project_roots(cwd: &Path) -> Vec<PathBuf> {
     let mut roots = vec![cwd.to_path_buf()];
-    if let Some(git) = cwd.ancestors().find(|a| a.join(".git").exists()) {
-        if git != cwd {
-            roots.push(git.to_path_buf());
-        }
+    if let Some(git) = cwd.ancestors().find(|a| a.join(".git").exists()) && git != cwd {
+        roots.push(git.to_path_buf());
     }
     roots
 }
