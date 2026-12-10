@@ -14,10 +14,13 @@ const answered = new Map<string, string[]>();
 export function ScreenView({
   screen,
   to,
+  working,
   onSend,
 }: {
   screen: Screen;
   to?: string;
+  /** The agent is at work, so the page may change: a line moves along its top edge. */
+  working?: boolean;
   /** Resolves with whether the message waits for the agent's turn to end. */
   onSend: (text: string) => Promise<{ queued?: boolean } | void>;
 }) {
@@ -61,14 +64,17 @@ export function ScreenView({
   }, [screen.path, to, onSend]);
 
   return (
-    <iframe
-      ref={frame}
-      className="screen-frame"
-      title={screen.title}
-      sandbox="allow-scripts"
-      src={screenSrc(screen, scroll.current[screen.path])}
-      onMouseEnter={() => (over.current = true)}
-      onMouseLeave={() => (over.current = false)}
-    />
+    <div className="screen-wrap">
+      <iframe
+        ref={frame}
+        className="screen-frame"
+        title={screen.title}
+        sandbox="allow-scripts"
+        src={screenSrc(screen, scroll.current[screen.path])}
+        onMouseEnter={() => (over.current = true)}
+        onMouseLeave={() => (over.current = false)}
+      />
+      {working && <div className="screen-busy" aria-hidden="true" />}
+    </div>
   );
 }

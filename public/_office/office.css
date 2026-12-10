@@ -126,8 +126,14 @@ code {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+/* Pushes what follows to the far end of a .row. */
 .spacer {
   flex: 1;
+}
+
+/* Parts placed one after another on the page get room between them. */
+body > * + * {
+  margin-top: 18px;
 }
 
 /* A white panel, and a softer one for asides. */

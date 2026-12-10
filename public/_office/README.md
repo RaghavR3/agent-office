@@ -69,7 +69,9 @@ you don't add anything for that. See `examples/questions/`.
 - Text: `h1`, `.sub` (the line under the title), `h2`, `h3`, `.muted`, `.small`, `code`,
   `.good` (green), `.bad` (red), `.add` / `.del` for line counts.
 - Layout: `.row` (side by side), `.stack` (one under another), `.cols` (two columns),
-  `.cols.side` (main column with a 360px side column), `.cols.three`, `.spacer`.
+  `.cols.side` (main column with a 360px side column), `.cols.three`, and `.spacer`, which
+  pushes the rest of a `.row` to its far end. Parts placed one after another on the page are
+  spaced for you, so you don't need an empty element between them.
 - Panels: `.card` (white), `.panel` (soft).
 - `.tag` with `.green`, `.red`, `.blue` or `.yellow`: a small label.
 - `.stats` with `.stat` children, each `<span>label</span><b>figure</b>`.
