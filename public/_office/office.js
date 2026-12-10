@@ -1,6 +1,7 @@
 // Agent Office screen kit: lets a screen talk to the office around it.
 // - data-send="…" on a button sends that text to the agent that built the screen, as your reply.
 //   The button is marked once the office has passed it on, and a note at the bottom says so.
+//   The office remembers what was sent, so the marks come back when the page reloads.
 // - On a page with more than one question (each in a .question box, or an element with
 //   data-question="…"), clicks pick one answer per question instead, and a bar at the bottom
 //   sends them all in one message. <body data-office-send="instant|batch"> overrides the choice.
@@ -9,23 +10,27 @@
   let seq = 0;
   const waiting = new Map();
   const post = (msg) => window.parent.postMessage({ agentOffice: 1, ...msg }, "*");
-  const send = (text, done) => {
+  const send = (text, done, keys = []) => {
     const id = ++seq;
     waiting.set(id, done || (() => {}));
-    post({ type: "send", text: String(text), id });
+    post({ type: "send", text: String(text), id, keys });
   };
   window.office = {
     send: (text) => send(text),
     open: (url) => post({ type: "open", url: String(url) }),
   };
-  // The office answers every send: passed on to the agent, or why not.
+  // The office answers every send: passed on to the agent, or why not. On load it also says
+  // which answers were already sent from this page.
   addEventListener("message", (e) => {
     const d = e.data;
-    if (e.source !== window.parent || !d || d.agentOffice !== 1 || d.type !== "ack") return;
+    if (e.source !== window.parent || !d || d.agentOffice !== 1) return;
+    if (d.type === "answered" && Array.isArray(d.keys)) return showAnswered(d.keys);
+    if (d.type !== "ack") return;
     const done = waiting.get(d.id);
     waiting.delete(d.id);
     if (done) done(d);
   });
+  addEventListener("DOMContentLoaded", () => post({ type: "hello" }));
 
   // The office reloads a screen when it changes; this keeps your place on the page.
   const at = /#office-y=(\d+)/.exec(location.hash);
@@ -70,10 +75,23 @@
   const answerOf = (el) => el.getAttribute("data-send") || el.textContent.replace(/\s+/g, " ").trim();
   const questionOf = (g) => {
     if (g.dataset.question) return g.dataset.question;
+    const h = g.querySelector("h1, h2, h3, h4");
+    if (h) return h.textContent.replace(/\s+/g, " ").trim();
     const c = g.cloneNode(true);
     c.querySelectorAll("button, [data-send]").forEach((n) => n.remove());
     return c.textContent.replace(/\s+/g, " ").trim().slice(0, 200);
   };
+  // Which answer to which question, so a reload can find it again.
+  const keyOf = (el) => {
+    const g = groupOf(el);
+    return `${g ? questionOf(g) : ""} → ${answerOf(el)}`;
+  };
+  const showAnswered = (keys) => {
+    const sent = new Set(keys);
+    document.querySelectorAll("[data-send]").forEach((el) => sent.has(keyOf(el)) && mark(el, "office-sent"));
+  };
+  // A message sent while the agent is busy waits for its turn to end.
+  const waits = (r) => (r.queued ? ` It waits until ${r.to || "the agent"} finishes this turn.` : "");
   const groups = () => [...new Set([...document.querySelectorAll("[data-send]")].map(groupOf).filter(Boolean))];
   const batch = () => {
     const mode = document.body.dataset.officeSend;
@@ -119,12 +137,12 @@
       if (r.ok) {
         order.forEach((g) => mark(picks.get(g), "office-sent"));
         picks.clear();
-        showBar(`Sent ${order.length === 1 ? "your answer" : `${order.length} answers`}${r.to ? ` to ${r.to}` : ""}.`, "ok");
+        showBar(`Sent ${order.length === 1 ? "your answer" : `${order.length} answers`}${r.to ? ` to ${r.to}` : ""}.${waits(r)}`, "ok");
         hideBarSoon();
       } else {
         showBar(r.error || "That didn't send. Try again.", "bad", [["Send again", true, sendPicks]]);
       }
-    });
+    }, order.map((g) => keyOf(picks.get(g))));
   };
 
   document.addEventListener("click", (e) => {
@@ -155,11 +173,11 @@
       el.classList.remove("office-busy");
       if (r.ok) {
         mark(el, "office-sent");
-        showBar(`Sent${r.to ? ` to ${r.to}` : ""}: ${answerOf(el)}`, "ok");
+        showBar(`Sent${r.to ? ` to ${r.to}` : ""}: ${answerOf(el)}${waits(r)}`, "ok");
       } else {
         showBar(r.error || "That didn't send. Try again.", "bad");
       }
       hideBarSoon();
-    });
+    }, [keyOf(el)]);
   });
 })();

@@ -75,8 +75,10 @@ you don't add anything for that. See `examples/questions/`.
 - `.stats` with `.stat` children, each `<span>label</span><b>figure</b>`.
 - `.meter` with a `<span style="width: 40%">` inside: progress.
 - Buttons: `button` or `.btn`, `.main` for the main one, `.small`.
-- `.option` (and `.option.pick` for your recommendation): full-width choices in a decision. Give
-  each one `data-send`.
+- `.option` (and `.option.pick` for your recommendation): full-width choices in a decision, the
+  name on top and a line of detail under it:
+  `<button class="option" data-send="…"><b>Name</b><br><span class="small">Detail</span></button>`.
+  For figures side by side in each option, give `.option` your own grid, as `examples/decision/` does.
 - `.checklist` (`ul`): `li.done`, `li.now` (in progress), `li.ask` (waiting on the user), plain `li`.
 - `.question`: a question asked right next to what it's about, with a `.row` of buttons.
 - `table`, with `th.num` / `td.num` for figures.

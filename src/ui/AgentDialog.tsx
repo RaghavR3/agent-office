@@ -527,6 +527,7 @@ export function AgentDialog({
           setSent({ text, at: Date.now() });
           setNotice(`Sent to ${agent.name}`);
           reload();
+          return { queued: busy };
         },
         (e) => {
           setNotice(String(e));
@@ -534,7 +535,7 @@ export function AgentDialog({
         },
       );
     },
-    [agent.id, agent.name, reload],
+    [agent.id, agent.name, busy, reload],
   );
 
   // Takes back a message still waiting its turn (it comes back to the box to edit), or
