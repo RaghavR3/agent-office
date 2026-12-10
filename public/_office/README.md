@@ -58,19 +58,29 @@ it. Use it for decisions:
 From a script, `office.send("…")` does the same. Ordinary `https://` links open in the user's
 browser. Still put the decision in your brief's `questions`, so it shows in the office too.
 
+**Several questions on one page:** put each in its own `.question` box (or any element with
+`data-question="the question"`), with its answer buttons inside. Clicks then pick an answer per
+question, and a bar at the bottom sends them all to you as one message, each answer under its
+question. With one question, a click sends straight away. The page marks what was picked and sent;
+you don't add anything for that. See `examples/questions/`.
+
 ## Ready-made parts (office.css)
 
 - Text: `h1`, `.sub` (the line under the title), `h2`, `h3`, `.muted`, `.small`, `code`,
   `.good` (green), `.bad` (red), `.add` / `.del` for line counts.
 - Layout: `.row` (side by side), `.stack` (one under another), `.cols` (two columns),
-  `.cols.side` (main column with a 360px side column), `.cols.three`, `.spacer`.
+  `.cols.side` (main column with a 360px side column), `.cols.three`, and `.spacer`, which
+  pushes the rest of a `.row` to its far end. Parts placed one after another on the page are
+  spaced for you, so you don't need an empty element between them.
 - Panels: `.card` (white), `.panel` (soft).
 - `.tag` with `.green`, `.red`, `.blue` or `.yellow`: a small label.
 - `.stats` with `.stat` children, each `<span>label</span><b>figure</b>`.
 - `.meter` with a `<span style="width: 40%">` inside: progress.
 - Buttons: `button` or `.btn`, `.main` for the main one, `.small`.
-- `.option` (and `.option.pick` for your recommendation): full-width choices in a decision. Give
-  each one `data-send`.
+- `.option` (and `.option.pick` for your recommendation): full-width choices in a decision, the
+  name on top and a line of detail under it:
+  `<button class="option" data-send="…"><b>Name</b><br><span class="small">Detail</span></button>`.
+  For figures side by side in each option, give `.option` your own grid, as `examples/decision/` does.
 - `.checklist` (`ul`): `li.done`, `li.now` (in progress), `li.ask` (waiting on the user), plain `li`.
 - `.question`: a question asked right next to what it's about, with a `.row` of buttons.
 - `table`, with `th.num` / `td.num` for figures.
@@ -92,3 +102,4 @@ Each is a whole screen to copy from, in `_office/examples/` next to this file:
 - `release-notes/`: a document filling in, with its plan and one question asked in place.
 - `dashboard/`: figures, a before and after bar chart, and a table of progress.
 - `before-after/`: a fix shown on a phone, before and after, with approve and merge.
+- `questions/`: several questions, answered together and sent once.

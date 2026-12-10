@@ -608,6 +608,13 @@ kbd {
   font-weight: 600;
 }
 
+.screen-wrap {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 360px;
+}
+
 .screen-frame {
   flex: 1;
   width: 100%;
@@ -615,6 +622,66 @@ kbd {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--paper);
+}
+
+/* While the agent works, a line runs along the screen's top edge. */
+.screen-busy {
+  position: absolute;
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  overflow: hidden;
+  background: rgba(43, 109, 147, 0.16);
+  pointer-events: none;
+}
+
+.screen-busy::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  border-radius: 3px;
+  background: var(--blue);
+  animation: screen-busy 1.6s ease-in-out infinite;
+}
+
+@keyframes screen-busy {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+.view-bar .screen-working {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--blue);
+}
+
+.view-bar .screen-working em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.view-bar .screen-working em::before {
+  content: "· ";
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen-busy::before {
+    width: 100%;
+    opacity: 0.6;
+    animation: none;
+  }
 }
 
 .dialog-foot {

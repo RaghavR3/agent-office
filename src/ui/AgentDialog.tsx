@@ -487,7 +487,7 @@ export function AgentDialog({
   const [notice, setNotice] = useState<string | null>(null);
   const [resetting, setResetting] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [sent, setSent] = useState<{ text: string; at: number } | null>(null);
+  const [sent, setSent] = useState<{ text: string; at: number; busy?: boolean } | null>(null);
   const [restore, setRestore] = useState<{ text: string; n: number } | null>(null);
   // The agent's own page for its work, when it built one; the brief is a tab away.
   const [view, setView] = useState<"screen" | "brief">(screenPath || agent.screens.length ? "screen" : "brief");
@@ -499,6 +499,25 @@ export function AgentDialog({
   const { events, error, reload } = useWork(agent);
   const lastPrompt = [...(events ?? [])].reverse().find((e) => e.kind === "prompt");
   const queued = lastPrompt?.kind === "prompt" && !!lastPrompt.queued;
+  // The screen may not change until the agent's turn ends, so it says when work is going on.
+  // A message you just sent counts straight away, before the agent's state catches up.
+  const [, tick] = useState(0);
+  const justSent = !!sent && Date.now() - sent.at < 15_000;
+  useEffect(() => {
+    if (!sent) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(0, sent.at + 15_000 - Date.now()));
+    return () => clearTimeout(t);
+  }, [sent]);
+  const replying = !!sent && sent.at > (screen?.updatedAt ?? 0) && (busy || justSent);
+  // Sent mid-turn, it waits; the transcript says so once it catches up.
+  const waits = queued || (!!sent?.busy && justSent && !(lastPrompt?.kind === "prompt" && same(lastPrompt.text, sent.text)));
+  const working = waits
+    ? `Your message waits until ${agent.name} finishes this turn`
+    : replying
+      ? `${agent.name} is working on your reply`
+      : busy
+        ? `${agent.name} is working`
+        : null;
 
   useEffect(() => {
     if (agent.unread) api.markSeen(agent.id);
@@ -522,16 +541,20 @@ export function AgentDialog({
   const sendFromScreen = useCallback(
     (text: string) => {
       setNotice(null);
-      api
-        .messageAgent(agent.id, text)
-        .then(() => {
-          setSent({ text, at: Date.now() });
-          setNotice(`Sent to ${agent.name}: ${text}`);
+      return api.messageAgent(agent.id, text).then(
+        () => {
+          setSent({ text, at: Date.now(), busy });
+          setNotice(`Sent to ${agent.name}`);
           reload();
-        })
-        .catch((e) => setNotice(String(e)));
+          return { queued: busy };
+        },
+        (e) => {
+          setNotice(String(e));
+          throw e;
+        },
+      );
     },
-    [agent.id, agent.name, reload],
+    [agent.id, agent.name, busy, reload],
   );
 
   // Takes back a message still waiting its turn (it comes back to the box to edit), or
@@ -661,6 +684,12 @@ export function AgentDialog({
                 <span className="screen-note" role="status">
                   {notice}
                 </span>
+              ) : working ? (
+                <span className="screen-working" role="status">
+                  <i className="pulse" />
+                  {working}
+                  {busy && agent.activity && !waits && <em>{agent.activity}</em>}
+                </span>
               ) : (
                 <span className="quiet">
                   Built by {agent.name} · updated {ago(screen.updatedAt, now)}
@@ -671,7 +700,7 @@ export function AgentDialog({
         </div>
       )}
       {onScreen ? (
-        <ScreenView screen={screen} onSend={sendFromScreen} />
+        <ScreenView screen={screen} to={agent.name} working={!!working} onSend={sendFromScreen} />
       ) : (
         <Latest agent={agent} events={events ?? []} busy={busy} sent={sent} />
       )}
@@ -717,7 +746,7 @@ export function AgentDialog({
           restore={restore}
           onSent={(text) => {
             setNotice(null);
-            setSent({ text, at: Date.now() });
+            setSent({ text, at: Date.now(), busy });
             reload();
           }}
         />
