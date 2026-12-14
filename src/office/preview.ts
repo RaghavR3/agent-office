@@ -46,6 +46,7 @@ const agent = (id: string, name: string, roomId: string, state: Agent["state"], 
   blocked: false,
   screens: [],
   work: { Otto: 140, Wren: 40, Iris: 75, Mabel: 12, Bea: 30, Cleo: 95 }[name] ?? 0,
+  model: name === "Iris" ? "Sonnet 5" : "Opus 5.5",
   ...extra,
 });
 
@@ -253,6 +254,13 @@ mockIPC(
     return null;
   }
   if (cmd === "terminal_attach") return [1, toB64(screen)];
+  if (cmd === "set_model") {
+    const { agentId, model } = args as { agentId: string; model: string };
+    const a = snap.agents.find((x) => x.id === agentId);
+    if (a) a.model = model[0].toUpperCase() + model.slice(1);
+    emit("snapshot", { ...snap });
+    return null;
+  }
   if (cmd === "set_dream_house") {
     snap.dreamHouse = (args as { on: boolean }).on;
     emit("snapshot", { ...snap });

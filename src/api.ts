@@ -65,6 +65,8 @@ export interface Agent {
   blocked: boolean;
   /** Pages the agent built for its work, the most recently changed first. */
   screens: Screen[];
+  /** The model it's working on, like "Opus 5.5", once known. */
+  model: string | null;
 }
 
 /** A page an agent built for what it's working on, served sandboxed by the office. */
@@ -258,6 +260,8 @@ export const api = {
   messageAgent: (agentId: string, text: string) => invoke<void>("message_agent", { agentId, text }),
   removeAgent: (agentId: string) => invoke<void>("remove_agent", { agentId }),
   resetAgent: (agentId: string) => invoke<void>("reset_agent", { agentId }),
+  /** Restarts the agent's session on another model: "fable", "opus", "sonnet" or "haiku". */
+  setModel: (agentId: string, model: string) => invoke<void>("set_model", { agentId, model }),
   renameSession: (agentId: string, name: string) => invoke<void>("rename_session", { agentId, name }),
   resumeSession: (sessionId: string) => invoke<void>("resume_session", { sessionId }),
   forgetSession: (sessionId: string) => invoke<void>("forget_session", { sessionId }),

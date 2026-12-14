@@ -215,6 +215,47 @@ function SessionName({ agent, room }: { agent: Agent; room: string }) {
   );
 }
 
+const MODELS: { id: string; label: string }[] = [
+  { id: "fable", label: "Fable" },
+  { id: "opus", label: "Opus" },
+  { id: "sonnet", label: "Sonnet" },
+  { id: "haiku", label: "Haiku" },
+];
+
+/** The model the agent works on. Switching restarts its session on the new one, so it waits
+ * until the agent is free. */
+function ModelPick({ agent, onNote }: { agent: Agent; onNote: (note: string | null) => void }) {
+  if (agent.role === "cos" || agent.id.startsWith("pending-")) return null;
+  const current = MODELS.find((m) => agent.model?.toLowerCase().startsWith(m.id))?.id ?? "";
+  const busy = ["working", "starting", "waiting"].includes(agent.state) || !!agent.ask || agent.helpers.length > 0;
+  return (
+    <select
+      className="model-pick"
+      aria-label="Model"
+      value={current}
+      disabled={busy}
+      title={busy ? `Switch once ${agent.name} is free. Switching restarts their session.` : "Switching restarts their session on the new model. Nothing else changes."}
+      onChange={(e) => {
+        const model = e.target.value;
+        // Claude Code has no auto mode on Haiku.
+        onNote(model === "haiku" ? `Haiku has no auto mode, so ${agent.name} will ask before using tools.` : null);
+        api.setModel(agent.id, model).catch((err) => onNote(String(err)));
+      }}
+    >
+      {!current && (
+        <option value="" disabled>
+          {agent.model ?? "Model"}
+        </option>
+      )}
+      {MODELS.map((m) => (
+        <option key={m.id} value={m.id}>
+          {m.id === current ? agent.model : m.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** Claude's own question box, answered here: pick options, write your own, or both. */
 function AskForm({ agent, host }: { agent: Agent; host: string }) {
   const qs = agent.ask ?? [];
@@ -589,6 +630,7 @@ export function AgentDialog({
             {agent.area ? `, ${agent.area}` : ""}
           </span>
           <span className={`state t-${tone(agent) ?? "none"}`}>{stateLine(agent, now)}</span>
+          <ModelPick agent={agent} onNote={setNotice} />
           <SessionName agent={agent} room={room} />
         </>
       }
