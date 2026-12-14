@@ -212,6 +212,8 @@ pub struct Latest {
     pub prompt: Option<String>,
     /// The turn was cut short (Esc), so Claude is waiting even though no stop event came.
     pub interrupted: bool,
+    /// The model that wrote the last reply, and when.
+    pub model: Option<(String, i64)>,
 }
 
 /// The last thing you asked, and whether the turn after it was cut short.
@@ -241,7 +243,13 @@ pub fn latest(raw: &str) -> Latest {
                     out.prompt = Some(t);
                 }
             }
-            Some("assistant") => out.interrupted = false,
+            Some("assistant") => {
+                out.interrupted = false;
+                // Claude Code's own notes ("<synthetic>") aren't from a model.
+                if let Some(m) = d["message"]["model"].as_str().filter(|m| m.starts_with("claude-")) {
+                    out.model = Some((m.to_string(), d["timestamp"].as_str().and_then(iso_ms).unwrap_or(0)));
+                }
+            }
             _ => {}
         }
     }
@@ -701,8 +709,17 @@ mod helper_tests {
         let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}"#;
         let stop = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"no"},{"type":"text","text":"[Request interrupted by user for tool use]"}]}}"#;
         let l = latest(&[you, tool, stop].join("\n"));
-        assert_eq!(l, Latest { prompt: Some("Fix the sync".into()), interrupted: true });
+        assert_eq!(l, Latest { prompt: Some("Fix the sync".into()), interrupted: true, model: None });
         assert!(!latest(&[you, tool].join("\n")).interrupted);
+    }
+
+    #[test]
+    fn knows_which_model_replied_last() {
+        let opus = r#"{"type":"assistant","timestamp":"2026-12-14T03:00:00.000Z","message":{"model":"claude-opus-5-5","content":[]}}"#;
+        let sonnet = r#"{"type":"assistant","timestamp":"2026-12-14T04:00:00.000Z","message":{"model":"claude-sonnet-5","content":[]}}"#;
+        let note = r#"{"type":"assistant","timestamp":"2026-12-14T05:00:00.000Z","message":{"model":"<synthetic>","content":[]}}"#;
+        let (m, at) = latest(&[opus, sonnet, note].join("\n")).model.unwrap();
+        assert_eq!((m.as_str(), at), ("claude-sonnet-5", iso_ms("2026-12-14T04:00:00.000Z").unwrap()));
     }
 
     #[test]

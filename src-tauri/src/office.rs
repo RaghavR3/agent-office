@@ -83,6 +83,30 @@ pub struct Persisted {
     pub retired: Vec<Retired>,
     /// Terminals you removed that Orca couldn't close; kept off the floor until they're gone.
     pub ignored: Vec<String>,
+    /// The model you switched each agent to, so it stays on it when its session starts again.
+    pub models: HashMap<String, Picked>,
+}
+
+/// Models you can switch an agent to, as Claude Code's `--model` names them.
+pub const MODELS: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Picked {
+    pub model: String,
+    pub at: i64,
+}
+
+/// "claude-opus-5-5" as "Opus 5.5", "claude-haiku-4-5-20251001" as "Haiku 4.5", "sonnet" as "Sonnet".
+pub fn model_label(model: &str) -> String {
+    let mut parts = model.strip_prefix("claude-").unwrap_or(model).split('-');
+    let family = parts.next().unwrap_or_default();
+    let mut label: String = family.chars().take(1).flat_map(char::to_uppercase).chain(family.chars().skip(1)).collect();
+    let version: Vec<&str> = parts.take_while(|p| p.len() <= 2 && p.chars().all(|c| c.is_ascii_digit())).collect();
+    if !version.is_empty() {
+        label = format!("{label} {}", version.join("."));
+    }
+    label
 }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
@@ -93,6 +117,7 @@ pub struct Retired {
     pub managed: Option<Managed>,
     pub desk: Option<u32>,
     pub session_name: Option<String>,
+    pub model: Option<Picked>,
     pub was_cos: bool,
     pub at: i64,
 }
@@ -254,6 +279,8 @@ pub struct AgentView {
     pub blocked: bool,
     /// Pages the agent built for its work, the most recently changed first.
     pub screens: Vec<crate::screens::Screen>,
+    /// The model it's working on, like "Opus 5.5", once known.
+    pub model: Option<String>,
     #[serde(skip)]
     pub transcript: Option<PathBuf>,
 }
@@ -346,8 +373,10 @@ pub struct Live {
     pub pending: Vec<Pending>,
     /// Terminals created by us that haven't received their first prompt yet.
     pub starting: HashSet<String>,
-    /// Agents being restarted on a newly chosen Claude account.
-    pub restarting: HashSet<String>,
+    /// Agents being restarted (on a new account or model), with what to show meanwhile.
+    pub restarting: HashMap<String, String>,
+    /// The model that wrote each agent's last reply, and when.
+    pub models: HashMap<String, (String, i64)>,
     pub descriptions: HashMap<String, String>,
     /// Running subagents per agent, with the transcript's length and last-changed time when read.
     pub helpers: HashMap<String, (u64, Vec<transcript::Helper>, i64)>,
@@ -699,6 +728,9 @@ impl Office {
                         if let Some(n) = r.session_name {
                             self.p.session_names.insert(h.clone(), n);
                         }
+                        if let Some(m) = r.model {
+                            self.p.models.insert(h.clone(), m);
+                        }
                     }
                 } else {
                     let n = self.pick_name();
@@ -724,7 +756,8 @@ impl Office {
             self.live.terminals.iter().filter_map(|t| t["handle"].as_str()).collect();
         // Agents in another terminal app keep their names for when you switch back.
         let host = self.live.host;
-        let keep = |h: &str| host_of(h) != host || live.contains(h);
+        // A terminal of the office's own is gone for a moment while its Claude restarts.
+        let keep = |h: &str| host_of(h) != host || live.contains(h) || self.live.restarting.contains_key(h);
         // Remember whoever's leaving by their session's title, in case the session comes back.
         let now = now_ms();
         let mut leaving: Vec<String> = self.p.names.keys().filter(|h| !keep(h)).cloned().collect();
@@ -740,6 +773,7 @@ impl Office {
                 managed: self.p.managed.get(&h).cloned(),
                 desk: self.p.desks.get(&h).copied(),
                 session_name: self.p.session_names.get(&h).cloned(),
+                model: self.p.models.get(&h).cloned(),
                 was_cos: self.p.cos_handle.as_deref() == Some(h.as_str()),
                 at: now,
             });
@@ -755,6 +789,7 @@ impl Office {
         self.p.seen.retain(|h, _| keep(h));
         self.p.session_names.retain(|h, _| keep(h));
         self.p.desks.retain(|h, _| keep(h));
+        self.p.models.retain(|h, _| keep(h));
         if let Some(c) = &self.p.cos_handle {
             if !keep(c) {
                 self.p.cos_handle = None;
@@ -952,6 +987,14 @@ impl Office {
             self.live.signins.remove(&t.id);
         }
         let rooms = self.folder_rooms();
+        // One whose Claude is restarting keeps its place on the floor until the new one is up.
+        let restarting: Vec<Value> = self
+            .live
+            .terminals
+            .iter()
+            .filter(|t| t["handle"].as_str().is_some_and(|h| self.live.restarting.contains_key(h) && !terms.iter().any(|x| x.id == h)))
+            .cloned()
+            .collect();
         self.live.terminals = terms
             .iter()
             .map(|t| {
@@ -967,6 +1010,7 @@ impl Office {
                     "connected": t.exit.is_none(),
                 })
             })
+            .chain(restarting)
             .collect();
     }
 
@@ -1031,10 +1075,10 @@ impl Office {
             if self.live.starting.contains(&handle) {
                 state = "starting".into();
             }
-            if self.live.restarting.contains(&handle) {
+            if let Some(why) = self.live.restarting.get(&handle) {
                 state = "starting".into();
                 brief = None;
-                activity = Some("Switching account".into());
+                activity = Some(why.clone());
             }
             // Claude is stuck on a screen only you can answer, like trusting a new folder.
             let blocked = self.live.blocked.get(&handle);
@@ -1100,6 +1144,7 @@ impl Office {
                     Some(n) if !is_cos => crate::screens::list(&self.data_dir, n),
                     _ => vec![],
                 },
+                model: self.model_of(&handle),
                 prompt: self
                     .live
                     .prompts
@@ -1147,12 +1192,22 @@ impl Office {
                 desk: p.desk,
                 work: 0,
                 screens: vec![],
+                model: None,
                 blocked: false,
                 area: p.area.clone(),
                 transcript: None,
             });
         }
         out
+    }
+
+    /// The model an agent is on: the one you switched it to, until a reply from another says otherwise.
+    fn model_of(&self, id: &str) -> Option<String> {
+        let replied = self.live.models.get(id);
+        match self.p.models.get(id) {
+            Some(p) if replied.is_none_or(|(_, at)| p.at > *at) => Some(model_label(&p.model)),
+            _ => replied.map(|(m, _)| model_label(m)),
+        }
     }
 
     /// A Claude terminal that's an agent, not one the office opened to sign in to a server.
@@ -1209,6 +1264,7 @@ impl Office {
         self.live.subagents.keep(&workers.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>());
         self.live.asks.retain(|id, _| ids.contains(id));
         self.live.interrupted.retain(|id| ids.contains(id));
+        self.live.models.retain(|id, _| ids.contains(id));
         for (id, path) in workers {
             let Ok(len) = std::fs::metadata(&path).map(|m| m.len()) else { continue };
             if self.live.helpers.get(&id).is_some_and(|(l, _, _)| *l == len) {
@@ -1226,6 +1282,9 @@ impl Office {
                 None => self.live.asks.remove(&id),
             };
             let latest = transcript::latest(&raw);
+            if let Some(m) = latest.model.clone() {
+                self.live.models.insert(id.clone(), m);
+            }
             if latest.interrupted {
                 self.live.interrupted.insert(id.clone());
             } else {
@@ -1798,6 +1857,48 @@ mod tests {
         o.reconcile();
         assert_eq!(o.p.cos_handle.as_deref(), Some("t3"));
         assert_eq!(o.p.names["t4"], "Mae");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn names_models_the_way_people_say_them() {
+        assert_eq!(model_label("claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(model_label("claude-haiku-4-5-20251001"), "Haiku 4.5");
+        assert_eq!(model_label("claude-sonnet-5"), "Sonnet 5");
+        assert_eq!(model_label("fable"), "Fable");
+    }
+
+    #[test]
+    fn a_switched_model_shows_until_a_reply_says_otherwise() {
+        let dir = std::env::temp_dir().join(format!("ao-office-{}", uuid::Uuid::new_v4()));
+        let mut o = Office::load(dir.clone());
+        o.live.models.insert("t1".into(), ("claude-opus-5-5".into(), 1_000));
+        assert_eq!(o.model_of("t1").as_deref(), Some("Opus 5.5"));
+        o.p.models.insert("t1".into(), Picked { model: "sonnet".into(), at: 2_000 });
+        assert_eq!(o.model_of("t1").as_deref(), Some("Sonnet"), "before its first reply on the new model");
+        o.live.models.insert("t1".into(), ("claude-opus-5-5".into(), 3_000));
+        assert_eq!(o.model_of("t1").as_deref(), Some("Opus 5.5"), "switched back in its terminal");
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn a_restarting_agent_keeps_its_place() {
+        let dir = std::env::temp_dir().join(format!("ao-office-{}", uuid::Uuid::new_v4()));
+        let mut o = Office::load(dir.clone());
+        o.live.host = Host::Builtin;
+        let h = format!("{}1", crate::pty::PREFIX);
+        o.live.terminals = vec![serde_json::json!({ "handle": h, "title": "✳ Mae", "agentIdentity": "claude", "connected": true })];
+        o.reconcile();
+        o.p.models.insert(h.clone(), Picked { model: "haiku".into(), at: 1 });
+        // Its Claude has quit and the new one isn't up yet.
+        o.live.restarting.insert(h.clone(), "Switching to Haiku".into());
+        o.live.terminals.clear();
+        o.reconcile();
+        assert_eq!(o.p.names.get(&h).map(String::as_str), Some("Mae"));
+        assert!(o.p.models.contains_key(&h));
+        o.live.restarting.clear();
+        o.reconcile();
+        assert!(!o.p.names.contains_key(&h), "gone for good once it isn't restarting");
         std::fs::remove_dir_all(dir).ok();
     }
 

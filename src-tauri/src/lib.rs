@@ -216,7 +216,7 @@ async fn claude_up(sh: &Shared, handle: &str, session_id: &str, secs: u64) -> bo
 
 /// Claude's arguments for an agent. Every value is generated here; the task text is typed into
 /// Claude afterwards, never put on a command line.
-fn claude_args(role: &str, start: [String; 2], contract: &str, attachments: &str, screens: &str, name: &str) -> Vec<String> {
+fn claude_args(role: &str, start: [String; 2], contract: &str, attachments: &str, screens: &str, name: &str, model: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = start.into();
     let rest: &[&str] = if role == "cos" {
         &["--model", "sonnet", "--permission-mode", "auto", "--tools", "", "--strict-mcp-config", "--append-system-prompt-file", contract, "-n", name]
@@ -224,7 +224,44 @@ fn claude_args(role: &str, start: [String; 2], contract: &str, attachments: &str
         &["--permission-mode", "auto", "--append-system-prompt-file", contract, "--add-dir", attachments, screens, "--disallowedTools", "AskUserQuestion", "-n", name]
     };
     args.extend(rest.iter().map(|a| a.to_string()));
+    if let Some(m) = model.filter(|_| role != "cos") {
+        args.extend(["--model".to_string(), m.to_string()]);
+    }
     args
+}
+
+/// The line that starts Claude with these arguments when typed into a shell. The leading space is
+/// for shells that ask something as they start: oh-my-zsh's "update? [Y/n]" reads a single key,
+/// which would otherwise be the c of claude.
+fn shell_line(args: &[String], screens: Option<&std::path::Path>) -> String {
+    let env = screens.map(|d| format!("{}={} ", screens::ENV, sh_quote(&d.display().to_string()))).unwrap_or_default();
+    format!(" {env}claude {}", args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" "))
+}
+
+/// What starts an agent's session again where it was: the office's flags for an agent it
+/// started, a plain resume for any other, on the model you switched it to.
+fn relaunch(o: &Office, id: &str, session: &str) -> (Vec<String>, Option<std::path::PathBuf>) {
+    let start = ["--resume".to_string(), session.to_string()];
+    let model = o.p.models.get(id).map(|p| p.model.as_str());
+    let Some(m) = o.p.managed.get(id) else {
+        let mut args = start.to_vec();
+        if let Some(m) = model {
+            args.extend(["--model".to_string(), m.to_string()]);
+        }
+        return (args, None);
+    };
+    let name = o.p.session_names.get(id).or_else(|| o.p.names.get(id)).cloned().unwrap_or_else(|| "Agent".into());
+    let args = claude_args(
+        &m.role,
+        start,
+        &o.contract_path(&m.role).display().to_string(),
+        &o.attachments_dir().display().to_string(),
+        &screens::root(&o.data_dir).display().to_string(),
+        &name,
+        model,
+    );
+    let screens = (m.role != "cos").then(|| screens::agent_dir(&o.data_dir, o.p.names.get(id).unwrap_or(&name)));
+    (args, screens)
 }
 
 /// Starts Claude in one of the office's own terminals, with the office's hook and status line.
@@ -269,7 +306,8 @@ fn resume_builtin(o: &mut Office) {
     for (h, m, name, contract) in todo {
         let had_turns = transcript::path_for(&m.cwd, &m.session_id).exists();
         let flag = if had_turns { "--resume" } else { "--session-id" };
-        let args = claude_args(&m.role, [flag.into(), m.session_id.clone()], &contract, &attachments, &screens_root, &name);
+        let model = o.p.models.get(&h).map(|p| p.model.clone());
+        let args = claude_args(&m.role, [flag.into(), m.session_id.clone()], &contract, &attachments, &screens_root, &name, model.as_deref());
         let screens = (m.role != "cos").then(|| screens::agent_dir(&o.data_dir, o.p.names.get(&h).unwrap_or(&name)));
         match start_builtin(o, &h, &m.cwd, args, screens.as_deref()) {
             // One that never got going (it was waiting on you to trust its folder, say) still has
@@ -331,7 +369,7 @@ async fn spawn(
         let contract = o.contract_path(role).display().to_string();
         let attachments = o.attachments_dir().display().to_string();
         let shown = if role == "cos" { &name } else { resume.as_ref().map(|(_, n)| n).unwrap_or(&name) };
-        let args = claude_args(role, start, &contract, &attachments, &screens::root(&o.data_dir).display().to_string(), shown);
+        let args = claude_args(role, start, &contract, &attachments, &screens::root(&o.data_dir).display().to_string(), shown, None);
         let screens = (role != "cos").then(|| screens::hire_dir(&o.data_dir, &name, &room.name));
         o.live.pending.push(Pending {
             id: pending_id.clone(),
@@ -351,10 +389,7 @@ async fn spawn(
     };
     sh.nudge();
 
-    // The leading space is for shells that ask something as they start: oh-my-zsh's "update?
-    // [Y/n]" reads a single key, which would otherwise be the c of claude.
-    let env = screens.as_ref().map(|d| format!("{}={} ", screens::ENV, sh_quote(&d.display().to_string()))).unwrap_or_default();
-    let command = format!(" {env}claude {}", args.iter().map(|a| sh_quote(a)).collect::<Vec<_>>().join(" "));
+    let command = shell_line(&args, screens.as_deref());
     let created = match host {
         Host::Orca => orca::create_terminal(&selector, &command, &name).await.map(|h| (h, None)),
         Host::Cmux => cmux::create(&cwd, &command, &name, &password).await.map(|(ws, surface)| (format!("cmux:{surface}"), Some(ws))),
@@ -1016,6 +1051,9 @@ async fn message_agent(sh: State<'_, Shared>, agent_id: String, text: String) ->
     }
     {
         let mut o = sh.office.lock().await;
+        if o.live.restarting.contains_key(&agent_id) {
+            return Err("Their session is restarting. Send it again in a moment.".into());
+        }
         let at = o.agents().iter().find(|a| a.id == agent_id).map(|a| a.updated_at).unwrap_or(0);
         o.p.seen.insert(agent_id.clone(), at.max(now_ms()));
         o.save();
@@ -1278,10 +1316,14 @@ async fn claude_running(sh: &Shared, id: &str) -> bool {
     }
 }
 
-/// Quits Claude in an agent's terminal and resumes the same session there, so it picks up the
-/// account now signed in. Same terminal, so its name, desk and area stay as they were.
-async fn restart_on_new_account(sh: &Shared, id: &str, command: &str) -> anyhow::Result<()> {
-    send_to(sh, id, "/exit").await?;
+/// Quits Claude in an agent's terminal and resumes the same session there, so it picks up a new
+/// account or model. Same terminal, so its name, desk and area stay as they were.
+async fn restart_in_place(sh: &Shared, id: &str, cwd: &str, args: Vec<String>, screens: Option<std::path::PathBuf>) -> anyhow::Result<()> {
+    match host_of(id) {
+        // Straight in: the office would hold a message for a busy Claude, and /exit with it.
+        Host::Builtin => type_line(sh, id, "/exit").await?,
+        _ => send_to(sh, id, "/exit").await?,
+    }
     let mut gone = false;
     for _ in 0..60 {
         tokio::time::sleep(Duration::from_millis(250)).await;
@@ -1293,9 +1335,12 @@ async fn restart_on_new_account(sh: &Shared, id: &str, command: &str) -> anyhow:
     if !gone {
         anyhow::bail!("Claude didn't quit");
     }
+    if host_of(id) == Host::Builtin {
+        return start_builtin(&*sh.office.lock().await, id, cwd, args, screens.as_deref());
+    }
     // The shell needs a moment to show its prompt again.
     tokio::time::sleep(Duration::from_millis(600)).await;
-    type_line(sh, id, command).await
+    type_line(sh, id, &shell_line(&args, screens.as_deref())).await
 }
 
 /// Who's in the middle of something: a turn, a permission prompt, an open question, or helpers.
@@ -1341,29 +1386,16 @@ async fn switch_account(sh: State<'_, Shared>, account_id: String) -> Res<()> {
             };
             return Err(format!("{who} {} mid-task. Switch once they're done, since switching restarts every agent.", if busy.len() == 1 { "is" } else { "are" }));
         }
-        let contract = o.contract_path("worker").display().to_string();
-        let attachments = o.attachments_dir().display().to_string();
         // Each agent comes back in its own session, with the flags the office started it with.
-        let sessions: Vec<(String, String)> = o
+        let sessions: Vec<(String, String, (Vec<String>, Option<std::path::PathBuf>))> = o
             .agents()
             .into_iter()
             .filter(|a| a.role == "worker" && !a.id.starts_with("pending-"))
             .filter_map(|a| {
                 let sid = a.transcript.as_ref()?.file_stem()?.to_str()?.to_string();
                 uuid::Uuid::parse_str(&sid).ok()?;
-                let command = if o.p.managed.contains_key(&a.id) {
-                    format!(
-                        "{}={} claude --resume {sid} --permission-mode auto --append-system-prompt-file {} --add-dir {} {} --disallowedTools AskUserQuestion",
-                        screens::ENV,
-                        sh_quote(&screens::agent_dir(&o.data_dir, &a.name).display().to_string()),
-                        sh_quote(&contract),
-                        sh_quote(&attachments),
-                        sh_quote(&screens::root(&o.data_dir).display().to_string())
-                    )
-                } else {
-                    format!("claude --resume {sid}")
-                };
-                Some((a.id, command))
+                let cwd = o.agent_cwd(&a.id).unwrap_or_default();
+                Some((a.id.clone(), cwd, relaunch(&o, &a.id, &sid)))
             })
             .collect();
         (sessions, o.cos_alive())
@@ -1374,7 +1406,7 @@ async fn switch_account(sh: State<'_, Shared>, account_id: String) -> Res<()> {
     {
         let mut o = sh.office.lock().await;
         o.live.usage = Some(usage::parse(&v));
-        o.live.restarting.extend(sessions.iter().map(|(id, _)| id.clone()));
+        o.live.restarting.extend(sessions.iter().map(|(id, _, _)| (id.clone(), "Switching account".to_string())));
         if cos.is_some() {
             o.p.cos_handle = None;
         }
@@ -1388,8 +1420,8 @@ async fn switch_account(sh: State<'_, Shared>, account_id: String) -> Res<()> {
             let _ = close_agent(&s, &h).await;
         }
         let mut failed = vec![];
-        for (id, command) in sessions {
-            if restart_on_new_account(&s, &id, &command).await.is_err() {
+        for (id, cwd, (args, screens)) in sessions {
+            if restart_in_place(&s, &id, &cwd, args, screens).await.is_err() {
                 failed.push(id.clone());
             }
             s.office.lock().await.live.restarting.remove(&id);
@@ -1400,6 +1432,52 @@ async fn switch_account(sh: State<'_, Shared>, account_id: String) -> Res<()> {
             let names: Vec<String> = o.agents().into_iter().filter(|a| failed.contains(&a.id)).map(|a| a.name).collect();
             o.live.error = Some(format!("Couldn't restart {} on the new account. Open their terminal and run claude --resume.", names.join(", ")));
         }
+        s.nudge();
+    });
+    Ok(())
+}
+
+/// Switches the model an agent works on. Claude's own `/model` would also make it the default for
+/// every new session, so instead the agent quits and resumes its session on the new model.
+#[tauri::command]
+async fn set_model(sh: State<'_, Shared>, agent_id: String, model: String) -> Res<()> {
+    if !office::MODELS.contains(&model.as_str()) {
+        return Err("The office doesn't know that model".into());
+    }
+    let (cwd, args, screens, name) = {
+        let mut o = sh.office.lock().await;
+        let agent = o.agents().into_iter().find(|a| a.id == agent_id).ok_or("That agent has gone")?;
+        if agent.role == "cos" {
+            return Err(format!("{} always works on Sonnet", agent.name));
+        }
+        if matches!(agent.state.as_str(), "working" | "starting" | "waiting") || agent.ask.is_some() || !agent.helpers.is_empty() {
+            return Err(format!("{} is in the middle of something. Switch once they're done, since switching restarts their session.", agent.name));
+        }
+        let session = agent
+            .transcript
+            .as_ref()
+            .and_then(|p| p.file_stem())
+            .and_then(|s| s.to_str())
+            .filter(|s| uuid::Uuid::parse_str(s).is_ok())
+            .map(str::to_string)
+            .ok_or("This session hasn't started yet")?;
+        o.p.models.insert(agent_id.clone(), office::Picked { model: model.clone(), at: now_ms() });
+        o.save();
+        let cwd = o.agent_cwd(&agent_id).unwrap_or_default();
+        let (args, screens) = relaunch(&o, &agent_id, &session);
+        o.live.restarting.insert(agent_id.clone(), format!("Switching to {}", office::model_label(&model)));
+        (cwd, args, screens, agent.name)
+    };
+    sh.nudge();
+    let s = sh.inner().clone();
+    tauri::async_runtime::spawn(async move {
+        let done = restart_in_place(&s, &agent_id, &cwd, args, screens).await;
+        let mut o = s.office.lock().await;
+        o.live.restarting.remove(&agent_id);
+        if let Err(e) = done {
+            o.live.error = Some(format!("Couldn't restart {name} on {}: {e}. Open their terminal and run claude --resume.", office::model_label(&model)));
+        }
+        drop(o);
         s.nudge();
     });
     Ok(())
@@ -2035,6 +2113,7 @@ pub fn run() {
             skills,
             refresh_usage,
             switch_account,
+            set_model,
             install_hooks,
             uninstall_hooks,
             set_host,
